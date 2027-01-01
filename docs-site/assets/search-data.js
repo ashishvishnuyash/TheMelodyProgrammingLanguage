@@ -1,17 +1,31 @@
 window.MELODY_SEARCH_INDEX = [
   {
-    title: "Welcome to Melody",
+    title: "Welcome & Downloads (v0.1.0)",
     category: "Overview",
     url: "index.html",
-    keywords: "overview home benchmarks architecture features v0.1.0",
-    summary: "General-purpose C11 language with dynamic interpreter, native numeric compiler, app bundler, C ABI exports, stdlib, and offline ML."
+    keywords: "overview home download installer windows exe zip linux deb tar.gz vsix checksums showcase v0.1.0",
+    summary: "Melody showcase landing page with direct Windows & Linux installer downloads, code demos, apps, and documentation portal."
   },
   {
-    title: "Getting Started & REPL",
+    title: "Download & Install Installers (Windows & Linux)",
+    category: "Download",
+    url: "index.html#download",
+    keywords: "download installer setup.exe .deb .tar.gz .zip .vsix sha256 ubuntu debian windows install.sh uninstall",
+    summary: "Direct v0.1.0 GitHub Release downloads for Windows x64 (.exe/.zip), Ubuntu/Debian (.deb), Linux (.tar.gz), and VS Code (.vsix)."
+  },
+  {
+    title: "Download, Install & REPL",
     category: "Tutorial",
     url: "tutorials/getting-started.html",
-    keywords: "build.bat make gcc mingw linux gtk curl repl setup-curl",
-    summary: "Build Melody from source on Windows and Linux, enable optional GTK/libcurl, run scripts, and use the multi-line REPL."
+    keywords: "download install deb tar.gz exe zip build.bat make gcc mingw linux gtk curl repl setup-curl",
+    summary: "Install Melody from prebuilt Windows/Linux packages or build from C11 source, then run scripts and the REPL."
+  },
+  {
+    title: "Real-Time WebSocket Chat App Showcase",
+    category: "Showcase",
+    url: "index.html#showcase",
+    keywords: "websocket chat-app ws_server.mdyext sqlite rooms presence typing melody-chat gemini-web",
+    summary: "Multi-room WebSocket chat hub using native C11 plugin + SQLite, plus Gemini 3.8 Flash web app showcase."
   },
   {
     title: "Tour of Melody",

@@ -3,42 +3,65 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Melody Programming Language — Documentation &amp; Tutorials</title>
+  <title>Melody Programming Language — Documentation, Tutorials &amp; Downloads</title>
+  <meta name="description" content="Melody v0.1.0: C11 programming language with dynamic runtime, native C/LLVM compiler, SQLite, WebSockets, Win32/GTK desktop UI, and offline ML.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/style.css">
 </head>
-<body data-root="" data-page="index.html">
+<body data-root="" data-page="index.html" data-layout="landing">
   <header class="topbar" id="topbar"></header>
-  <div class="shell">
-    <aside class="sidebar" id="sidebar"></aside>
-    <main class="content">
-      <section class="hero">
-        <span class="hero-kicker">Melody Language v0.1.0 &middot; Pure C11 Runtime &amp; Compiler</span>
-        <h1>Start with a script. Ship a <em>native app.</em></h1>
+
+  <main class="landing">
+    <!-- Hero Showcase -->
+    <section class="hero-split">
+      <div>
+        <span class="hero-eyebrow">v0.1.0 Released &middot; Windows &amp; Linux Installers</span>
+        <h1>Write clean scripts. Ship <em>native apps.</em></h1>
         <p class="lead">
-          Melody is a general-purpose programming language implemented in C11. Write expressive scripts with closures,
-          classes, contracts, and an embedded standard library — or compile typed numeric code to native machine code,
-          bundle full dynamic apps, export WebAssembly &amp; C ABIs, and train offline ML models with zero external dependencies.
+          Melody is a general-purpose language written in pure C11. Start with expressive dynamic scripts,
+          closures, classes, SQLite, and real-time WebSockets — then compile typed numeric hotspots to native machine code,
+          export WebAssembly &amp; C ABIs, or bundle standalone apps with zero external core dependencies.
         </p>
         <div class="cta-row">
-          <a class="btn primary" href="tutorials/getting-started.html">Get Started</a>
-          <a class="btn" href="tutorials/tour-of-melody.html">Take the Language Tour</a>
-          <a class="btn" href="stdlib/builtins.html">Explore Standard Library</a>
+          <a class="btn primary" href="#download">Download v0.1.0</a>
+          <a class="btn" href="tutorials/getting-started.html">Start Tutorials</a>
+          <a class="btn" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">GitHub Release</a>
         </div>
-      </section>
+        <div class="stat-strip">
+          <div class="stat-box">
+            <strong>19 Modules</strong>
+            <span>Built-in C stdlib</span>
+          </div>
+          <div class="stat-box">
+            <strong>4 Modes</strong>
+            <span>Run, Native, App, Wasm</span>
+          </div>
+          <div class="stat-box">
+            <strong>0 Deps</strong>
+            <span>Pure C11 + SQLite core</span>
+          </div>
+          <div class="stat-box">
+            <strong>Win + Linux</strong>
+            <span>Prebuilt installers</span>
+          </div>
+        </div>
+      </div>
 
-      <h2 id="quick-taste">30-Second Taste of Melody</h2>
-      <p>
-        Melody combines clean dynamic scripting with optional runtime-checked type annotations, string-tag enums,
-        structural interfaces, single-parameter generics, <code>match</code> dispatch, and isolated CPU worker tasks:
-      </p>
-      <pre><code class="language-melody">enum Status { Idle, Ready, Failed }
+      <div class="hero-preview">
+        <div class="tabs">
+          <div class="tab-bar">
+            <button class="tab-btn active" type="button">Language</button>
+            <button class="tab-btn" type="button">WebSocket</button>
+            <button class="tab-btn" type="button">Offline ML</button>
+            <button class="tab-btn" type="button">Native</button>
+          </div>
+
+          <div class="tab-panel active">
+            <pre><code class="language-melody">enum Status { Idle, Ready, Failed }
 interface Named { name: string }
-
-fn first&lt;T&gt;(x: T, y: T): T { return x }
 
 class Project {
     fn init(self, name) { self.name = name }
-    fn label(self) { return self.name }
 }
 
 fn describe(project: Named, state: Status) {
@@ -51,92 +74,346 @@ fn describe(project: Named, state: Status) {
 
 fn twice(x: int): int { return x * 2 }
 
-let project = Project("Melody")
 let job = async(twice, 21)
-print(describe(project, first(Status.Ready, Status.Idle)), await(job))
-# Output: Melody ready 42</code></pre>
+print(describe(Project("Melody"), Status.Ready), await(job))</code></pre>
+            <div class="hero-terminal-foot">
+              <span>$ melody run hello.mdy</span>
+              <span>Melody ready 42</span>
+            </div>
+          </div>
 
-      <h2 id="execution-modes">Four Ways to Run Melody Code</h2>
-      <p>
-        The CLI (<code>melody.exe</code> on Windows, <code>melody</code> on Linux/macOS) uses one shared lexer and parser across every execution mode:
-      </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Command</th>
-              <th>Mode</th>
-              <th>Best For</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>melody run app.mdy</code> / <code>melody app.mdy</code></td>
-              <td>Tracing-GC Interpreter</td>
-              <td>Full language: closures, classes, imports, SQLite, HTTP, desktop UI, ML, tasks, REPL.</td>
-            </tr>
-            <tr>
-              <td><code>melody build app.mdy -o out.exe</code></td>
-              <td>Numeric Native Compiler</td>
-              <td>Typed numeric/scalar subsets lowered to freestanding C (<code>-O3 -fwrapv</code> via GCC or Zig LLVM).</td>
-            </tr>
-            <tr>
-              <td><code>melody build app.mdy -o out.exe --app</code></td>
-              <td>Application Bundler</td>
-              <td>Standalone executables bundling up to 256 statically resolved <code>.mdy</code> modules with the dynamic runtime.</td>
-            </tr>
-            <tr>
-              <td><code>melody export-c lib.mdy</code></td>
-              <td>Freestanding C ABI</td>
-              <td>Exporting <code>mdy_*</code> scalar functions to C shared libraries, WebAssembly (<code>wasm32-freestanding</code>), Android, and Apple targets.</td>
-            </tr>
-          </tbody>
-        </table>
+          <div class="tab-panel">
+            <pre><code class="language-melody"># Real-time chat server (chat-app/server.mdy)
+let ws = native("ws_server.mdyext")
+let store = import("store.mdy")
+
+let db = store.open_db("chat-app/chat.db")
+let srv = ws.listen("127.0.0.1", 8796)
+
+while (true) {
+    for (ev in ws.poll(srv, 25)) {
+        if (ev.type == "ws_message") {
+            handle_ws_message(ev)
+        }
+    }
+}</code></pre>
+            <div class="hero-terminal-foot">
+              <span>$ melody-chat</span>
+              <span>http://127.0.0.1:8796/ &middot; ws://.../ws</span>
+            </div>
+          </div>
+
+          <div class="tab-panel">
+            <pre><code class="language-melody">let ml = import("ml")
+
+let x = [[0, 0], [0, 1], [1, 0], [1, 1]]
+let y = [0, 1, 1, 0]
+
+let net = ml.fit("network", x, y, {"epochs": 500})
+ml.save(net, "build/xor.json")
+
+let loaded = ml.load("build/xor.json")
+print("XOR predictions:", ml.predict(loaded, x))</code></pre>
+            <div class="hero-terminal-foot">
+              <span>$ melody run examples/ml/train.mdy</span>
+              <span>Saved model &amp; 100% accuracy</span>
+            </div>
+          </div>
+
+          <div class="tab-panel">
+            <pre><code class="language-melody"># Typed numeric compilation -> C (-O3) or LLVM
+fn reading_seconds(words: int): int {
+    return (words * 60 + 199) / 200
+}
+
+fn scale(input_value: float, factor: float): float {
+    return input_value * factor
+}</code></pre>
+            <div class="hero-terminal-foot">
+              <span>$ melody build app.mdy -o app.exe</span>
+              <span>Standalone native binary / .wasm</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Section -->
+    <section class="section-block" id="download">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Download Melody v0.1.0</span>
+          <h2>Install on Windows or Linux in one step</h2>
+          <p class="section-sub">
+            Prebuilt installers bundle the runtime (with <code>libcurl</code> HTTPS &amp; WebSockets, SQLite 3, and Win32/GTK 3 UI),
+            standard library (<code>lib/</code>), examples, WebSocket chat app, Gemini web app, and offline documentation.
+          </p>
+        </div>
+        <a class="btn sm" href="tutorials/getting-started.html#building-from-source">Build from Source &rarr;</a>
       </div>
 
-      <h2 id="documentation-map">Explore the Documentation</h2>
-      <div class="card-grid">
-        <a class="card" href="tutorials/getting-started.html">
-          <h3>1. Tutorials</h3>
-          <p>Build from source, learn every language feature, and build web apps, desktop GUIs, offline ML models, and Wasm demos.</p>
+      <div class="download-grid">
+        <article class="dl-card featured">
+          <div>
+            <div class="dl-os">
+              <h3>Windows (x64)</h3>
+              <span class="dl-badge">.exe setup &middot; 3.0 MiB</span>
+            </div>
+            <p>
+              Native Windows setup wizard with automatic <code>PATH</code> registration, Start Menu shortcuts, bundled apps (<code>melody-chat</code>, <code>melody-gemini</code>), and Add/Remove Programs uninstaller.
+            </p>
+            <div class="dl-actions">
+              <a class="btn primary" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/Melody-0.1.0-windows-x64-setup.exe">Download Setup (.exe)</a>
+              <a class="dl-secondary" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/Melody-0.1.0-windows-x64.zip">Download Portable Archive (.zip, 2.8 MiB)</a>
+            </div>
+          </div>
+          <div class="cmd-box">
+            <code>.\Melody-0.1.0-windows-x64-setup.exe /Q</code>
+            <button class="copy-btn" type="button" data-copy=".\Melody-0.1.0-windows-x64-setup.exe /Q">Copy</button>
+          </div>
+        </article>
+
+        <article class="dl-card">
+          <div>
+            <div class="dl-os">
+              <h3>Debian / Ubuntu</h3>
+              <span class="dl-badge">.deb amd64 &middot; 2.0 MiB</span>
+            </div>
+            <p>
+              Installs <code>/usr/local/bin/melody</code>, <code>melody-chat</code>, and <code>melody-gemini</code> with system dependency tracking for <code>libcurl4</code> and <code>GTK 3</code>, plus desktop entry integration.
+            </p>
+            <div class="dl-actions">
+              <a class="btn primary" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/melody_0.1.0_amd64.deb">Download Package (.deb)</a>
+              <span class="dl-secondary" style="color:var(--ink-muted)">Verified on Ubuntu 24.04 x86_64</span>
+            </div>
+          </div>
+          <div class="cmd-box">
+            <code>sudo apt install ./melody_0.1.0_amd64.deb</code>
+            <button class="copy-btn" type="button" data-copy="sudo apt install ./melody_0.1.0_amd64.deb">Copy</button>
+          </div>
+        </article>
+
+        <article class="dl-card">
+          <div>
+            <div class="dl-os">
+              <h3>Linux Universal</h3>
+              <span class="dl-badge">.tar.gz x86_64 &middot; 2.4 MiB</span>
+            </div>
+            <p>
+              Works across Fedora, Arch, Debian, Ubuntu, and custom prefixes. Includes <code>install.sh</code> (supports <code>--user</code> and <code>--prefix</code>) and a clean <code>uninstall.sh</code>.
+            </p>
+            <div class="dl-actions">
+              <a class="btn primary" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/Melody-0.1.0-linux-x86_64.tar.gz">Download Bundle (.tar.gz)</a>
+              <a class="dl-secondary" href="tutorials/getting-started.html#download-install">View install options</a>
+            </div>
+          </div>
+          <div class="cmd-box">
+            <code>tar -xzf Melody-0.1.0-linux-x86_64.tar.gz &amp;&amp; ./Melody-0.1.0-linux-x86_64/install.sh --user</code>
+            <button class="copy-btn" type="button" data-copy="tar -xzf Melody-0.1.0-linux-x86_64.tar.gz && ./Melody-0.1.0-linux-x86_64/install.sh --user">Copy</button>
+          </div>
+        </article>
+      </div>
+
+      <div class="dl-extras">
+        <span><strong>Extras &amp; Verification:</strong> All release binaries are checksummed in GitHub Releases.</span>
+        <div class="dl-extra-links">
+          <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/melody-0.1.0.vsix">VS Code Extension (.vsix)</a>
+          <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+          <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">Release v0.1.0 Notes</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Pillars -->
+    <section class="section-block" id="pillars">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Architecture</span>
+          <h2>One language, four execution modes</h2>
+        </div>
+      </div>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <span class="feature-tag">Interpreter</span>
+          <h3>Tracing-GC Runtime</h3>
+          <p>Run scripts immediately with closures, single-inheritance classes, contracts, match statements, and multi-line REPL.</p>
+        </div>
+        <div class="feature-card">
+          <span class="feature-tag">--build / --llvm</span>
+          <h3>Native C &amp; LLVM Compiler</h3>
+          <p>Compile typed numeric and scalar functions straight to C (<code>-O3 -fwrapv</code>) or LLVM native executables.</p>
+        </div>
+        <div class="feature-card">
+          <span class="feature-tag">--app</span>
+          <h3>Standalone App Bundler</h3>
+          <p>Package up to 256 statically resolved <code>.mdy</code> modules with the Melody runtime into one portable executable.</p>
+        </div>
+        <div class="feature-card">
+          <span class="feature-tag">export-c &amp; .mdyext</span>
+          <h3>Wasm, Mobile &amp; C Plugins</h3>
+          <p>Export <code>mdy_*</code> symbols to WebAssembly and C, or extend Melody with native C shared libraries via <code>native()</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Showcase Apps -->
+    <section class="section-block" id="showcase">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Showcase</span>
+          <h2>Real applications built with Melody</h2>
+          <p class="section-sub">Included directly in the repository and prebuilt installers so you can run, inspect, and showcase them live.</p>
+        </div>
+        <a class="btn sm" href="guides/examples-and-benchmarks.html">View All Examples &amp; Benchmarks &rarr;</a>
+      </div>
+
+      <div class="showcase-grid">
+        <article class="showcase-card">
+          <div>
+            <h3>Real-Time WebSocket Chat (<code>chat-app/</code>)</h3>
+            <p>
+              Multi-room WebSocket chat hub combining a non-blocking C11 RFC 6455 <code>ws_server.mdyext</code> plugin,
+              SQLite room &amp; message history, live typing indicators, online presence, a browser UI, and a Melody CLI WebSocket client (<code>http.ws_open</code>).
+            </p>
+          </div>
+          <div class="showcase-meta">
+            <code>melody run chat-app/server.mdy</code>
+            <a href="tutorials/building-apps.html">App Tutorial &rarr;</a>
+          </div>
+        </article>
+
+        <article class="showcase-card">
+          <div>
+            <h3>Gemini 3.8 Flash Web App (<code>gemini-web/</code>)</h3>
+            <p>
+              Loopback Melody web application using async HTTPS workers (<code>http.start</code> / <code>http.await</code>),
+              <code>url.encode</code>, and <code>env.load</code> to query Google Gemini's Interactions API with Google Search grounding.
+            </p>
+          </div>
+          <div class="showcase-meta">
+            <code>melody run gemini-web/server.mdy</code>
+            <a href="stdlib/network-and-data.html">HTTP &amp; Networking Docs &rarr;</a>
+          </div>
+        </article>
+
+        <article class="showcase-card">
+          <div>
+            <h3>Offline Neural Networks &amp; Autograd (<code>examples/ml/</code>)</h3>
+            <p>
+              Pure-Melody matrix algebra, linear/logistic regression, MLP training, K-means, reverse-mode autograd, and transformer attention — plus optional C/CUDA <code>tensor.mdyext</code> acceleration.
+            </p>
+          </div>
+          <div class="showcase-meta">
+            <code>melody run examples/ml/agent.mdy</code>
+            <a href="tutorials/machine-learning.html">ML Tutorial &rarr;</a>
+          </div>
+        </article>
+
+        <article class="showcase-card">
+          <div>
+            <h3>Draft Multi-Frontend &amp; Pulse Court Wasm</h3>
+            <p>
+              Share one Melody library across a JSON web server, native Win32/GTK 3 desktop GUI, and SQLite SSR dashboard — or export game physics cleanly to <code>wasm32-freestanding</code>.
+            </p>
+          </div>
+          <div class="showcase-meta">
+            <code>melody run examples/draft/desktop.mdy</code>
+            <a href="tutorials/native-and-interop.html">Wasm &amp; Plugins Tutorial &rarr;</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Interactive Tutorials Track -->
+    <section class="section-block" id="tutorials">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Step-by-Step Learning Path</span>
+          <h2>Follow the Melody Tutorials</h2>
+        </div>
+        <a class="btn sm" href="tutorials/getting-started.html">Begin Lesson 1 &rarr;</a>
+      </div>
+
+      <div class="track-grid">
+        <a class="track-step" href="tutorials/getting-started.html">
+          <span class="track-num">1</span>
+          <h3>Install &amp; REPL</h3>
+          <p>Download Windows/Linux installers or build from C11 sources and run the REPL.</p>
         </a>
+        <a class="track-step" href="tutorials/tour-of-melody.html">
+          <span class="track-num">2</span>
+          <h3>Tour of Melody</h3>
+          <p>Variables, collections, closures, classes, interfaces, enums, and a CLI TODO app.</p>
+        </a>
+        <a class="track-step" href="tutorials/building-apps.html">
+          <span class="track-num">3</span>
+          <h3>Web, GUI &amp; Agents</h3>
+          <p>Build web servers, Win32/GTK desktop apps, SQLite dashboards, and AI agents.</p>
+        </a>
+        <a class="track-step" href="tutorials/machine-learning.html">
+          <span class="track-num">4</span>
+          <h3>Offline ML</h3>
+          <p>Train classifiers, neural networks, autograd graphs, and attention offline.</p>
+        </a>
+        <a class="track-step" href="tutorials/native-and-interop.html">
+          <span class="track-num">5</span>
+          <h3>Native, Wasm &amp; C</h3>
+          <p>Compile native executables, export Wasm/C ABIs, and load <code>.mdyext</code> plugins.</p>
+        </a>
+      </div>
+    </section>
+
+    <!-- Complete Documentation Reference -->
+    <section class="section-block" id="docs">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Complete Reference</span>
+          <h2>Explore every part of Melody</h2>
+        </div>
+      </div>
+
+      <div class="card-grid">
         <a class="card" href="language/syntax-and-types.html">
-          <h3>2. Language Reference</h3>
-          <p>Lexical rules, all 14 runtime value types, operator precedence, scoping, classes with explicit <code>self</code>, modules, and GC.</p>
+          <h3>Language Reference</h3>
+          <p>Lexical rules, 14 runtime value types, operator precedence, classes with explicit <code>self</code>, modules, and tracing GC.</p>
         </a>
         <a class="card" href="stdlib/builtins.html">
-          <h3>3. C Standard Library</h3>
-          <p>32 built-ins, type methods, and 19 built-in modules: <code>math</code>, <code>json</code>, <code>task</code>, <code>os</code>, <code>http</code>, <code>sqlite</code>, <code>regex</code>, <code>crypto</code>, <code>ui</code>, and more.</p>
+          <h3>C Standard Library</h3>
+          <p>32 built-ins, type methods, and 19 built-in modules: <code>math</code>, <code>json</code>, <code>task</code>, <code>http</code>, <code>sqlite</code>, <code>regex</code>, <code>crypto</code>, <code>ui</code>.</p>
         </a>
         <a class="card" href="libraries/web-and-data.html">
-          <h3>4. Melody Libraries (lib/)</h3>
-          <p>Pure-Melody modules for HTTP routing, SSR HTML, SQLite ORM, CSV tables, DataFrames, ML, autograd, attention, and AI agents.</p>
+          <h3>Melody Libraries (lib/)</h3>
+          <p>Pure-Melody modules for HTTP routing, SSR HTML, SQLite ORM, CSV tables, DataFrames, ML, and tool-calling agents.</p>
         </a>
         <a class="card" href="tools/cli-and-devtools.html">
-          <h3>5. Compilers &amp; Tooling</h3>
-          <p>Static checker, step debugger, test runner, formatter, VS Code LSP, native/LLVM compiler, C plugins, and offline lockfiles.</p>
+          <h3>Compilers &amp; DevTools</h3>
+          <p>Type checker, interactive debugger, test runner, formatter, VS Code LSP, native/LLVM compiler, and lockfiles.</p>
         </a>
         <a class="card" href="guides/examples-and-benchmarks.html">
-          <h3>6. Examples &amp; Benchmarks</h3>
-          <p>Complete guide to every runnable demo (Draft, Pulse Court, ML, Interop), test harness, and C/Rust/Go/Python benchmarks.</p>
+          <h3>Examples &amp; Benchmarks</h3>
+          <p>Catalog of all runnable examples, automated test harnesses, and C/Rust/Go/Python performance benchmarks.</p>
+        </a>
+        <a class="card" href="tools/compilers-and-packages.html">
+          <h3>Packaging &amp; Extensions</h3>
+          <p>App bundling (<code>--app</code>), C ABI exports, native C plugin API (<code>melody_plugin_v1</code>), and offline package lockfiles.</p>
         </a>
       </div>
+    </section>
+  </main>
 
-      <h2 id="highlights">What Is Included Out of the Box</h2>
-      <ul>
-        <li><strong>Zero-dependency core:</strong> Compiles cleanly with GCC (C11) on Windows and Linux. SQLite 3, a custom regex engine, SHA-256/512, MD5, HMAC, Base64, JSON, and TCP sockets are bundled directly in C.</li>
-        <li><strong>Optional capabilities:</strong> Link <code>libcurl</code> (<code>CURL=1</code> or <code>tools/setup-curl.ps1</code>) for verified HTTPS, async HTTP workers, streaming lines, and WebSockets; link GTK 3 on Linux (<code>GTK=1</code>) for native desktop UI alongside the built-in Win32 backend.</li>
-        <li><strong>Offline ML &amp; optional GPU kernels:</strong> Pure-Melody linear/logistic regression, neural networks, K-means, scalar reverse-mode autograd, and single-head transformer attention in <code>lib/ml/</code>, plus an optional C/CUDA <code>tensor.mdyext</code> native extension.</li>
-        <li><strong>Developer suite built into one binary:</strong> <code>melody repl</code>, <code>melody check</code>, <code>melody debug</code>, <code>melody test</code>, <code>melody fmt</code>, <code>melody run --watch</code>, and <code>melody init/install/uninstall</code>.</li>
-      </ul>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><strong>Melody Programming Language v0.1.0</strong> &middot; Pure C11 Runtime, Compiler &amp; Standard Library</div>
+      <div class="footer-links">
+        <a href="#download">Downloads</a>
+        <a href="tutorials/getting-started.html">Tutorials</a>
+        <a href="stdlib/builtins.html">Stdlib API</a>
+        <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">Releases</a>
+      </div>
+    </div>
+  </footer>
 
-      <nav class="pager" id="pager"></nav>
-    </main>
-    <aside class="toc">
-      <div class="toc-title">On this page</div>
-      <ul class="toc-list" id="toc-list"></ul>
-    </aside>
-  </div>
   <script src="assets/search-data.js"></script>
   <script src="assets/site.js"></script>
 </body>

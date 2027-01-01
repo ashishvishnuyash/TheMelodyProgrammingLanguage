@@ -3,13 +3,13 @@
     {
       title: "Overview",
       items: [
-        { title: "Welcome to Melody", path: "index.html" }
+        { title: "Welcome & Downloads", path: "index.html" }
       ]
     },
     {
       title: "Tutorials",
       items: [
-        { title: "Getting Started & REPL", path: "tutorials/getting-started.html" },
+        { title: "Download, Install & REPL", path: "tutorials/getting-started.html" },
         { title: "Tour of Melody", path: "tutorials/tour-of-melody.html" },
         { title: "Building Apps (Web, UI, Agent)", path: "tutorials/building-apps.html" },
         { title: "Offline Machine Learning", path: "tutorials/machine-learning.html" },
@@ -56,6 +56,14 @@
     }
   ];
 
+  /* Analog Precision hex badge + clef flowing into compiler chevron */
+  var LOGO_SVG =
+    '<svg viewBox="0 0 32 32" fill="none" aria-hidden="true">' +
+    '  <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#1C1917" stroke="#D97706" stroke-width="2"/>' +
+    '  <path d="M13.2 21.5C10.8 20.5 10.4 17 12.8 14.8C15 12.8 15.8 10.5 14 8.5C12.2 10.6 12.8 15.5 13 23.5" stroke="#F5F5F4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '  <path d="M17.5 11.5L22.5 16L17.5 20.5" stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+    "</svg>";
+
   var FLAT_PAGES = [];
   NAV_GROUPS.forEach(function (g) {
     g.items.forEach(function (item) {
@@ -65,38 +73,69 @@
 
   var root = document.body.getAttribute("data-root") || "";
   var currentPage = document.body.getAttribute("data-page") || "index.html";
+  var layout = document.body.getAttribute("data-layout") || "docs";
 
-  /* Theme initialization */
+  /* Light / Dark Mode Initialization (Warm Stone / Obsidian Charcoal) */
   var savedTheme = null;
   try {
+    localStorage.removeItem("melody-docs-brand");
     savedTheme = localStorage.getItem("melody-docs-theme");
   } catch (e) {}
   if (savedTheme === "dark") {
     document.documentElement.setAttribute("data-theme", "dark");
   }
 
+  var SEARCH_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+
+  var TOP_LINKS = [
+    { label: "Overview", path: "index.html", section: "index.html" },
+    { label: "Download", path: "index.html#download", section: "download" },
+    { label: "Tutorials", path: "tutorials/getting-started.html", section: "tutorials/" },
+    { label: "Language", path: "language/syntax-and-types.html", section: "language/" },
+    { label: "Stdlib", path: "stdlib/builtins.html", section: "stdlib/" },
+    { label: "Examples", path: "guides/examples-and-benchmarks.html", section: "guides/" }
+  ];
+
+  function isTopActive(item) {
+    if (item.section === "download") return false;
+    if (item.section === "index.html") return currentPage === "index.html";
+    return currentPage.indexOf(item.section) === 0;
+  }
+
   /* Inject Topbar */
   var header = document.getElementById("topbar");
   if (header) {
+    var topNavHtml = TOP_LINKS.map(function (item) {
+      var cls = "topnav-link" + (isTopActive(item) ? " active" : "");
+      return '<a class="' + cls + '" href="' + root + item.path + '">' + item.label + "</a>";
+    }).join("");
+
+    topNavHtml +=
+      '<a class="topnav-link" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage" target="_blank" rel="noopener noreferrer">GitHub</a>';
+
     header.innerHTML =
-      '<div class="topbar-left">' +
-      '  <button class="menu-btn" id="menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>' +
-      '  <a class="brand" href="' + root + 'index.html">' +
-      '    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true">' +
-      '      <path d="M4 14v6m8-15v22m8-17v14m8-11v5"/>' +
-      '    </svg>' +
-      '    <span>Melody</span>' +
-      '  </a>' +
-      '  <span class="version-pill">v0.1.0</span>' +
-      '</div>' +
-      '<div class="topbar-right">' +
-      '  <button class="search-trigger" id="open-search" type="button">' +
-      '    <span>&#128269;</span>' +
-      '    <span class="search-placeholder">Search docs...</span>' +
-      '    <kbd>Ctrl K</kbd>' +
-      '  </button>' +
-      '  <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle color theme"></button>' +
-      '</div>';
+      '<div class="topbar-inner">' +
+      '  <div class="topbar-left">' +
+      '    <button class="menu-btn" id="menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>' +
+      '    <a class="brand" href="' + root + 'index.html">' +
+      LOGO_SVG +
+      '      <span>Melody</span>' +
+      "    </a>" +
+      '    <span class="version-pill">v0.1.0</span>' +
+      '    <nav class="topnav" aria-label="Primary navigation">' + topNavHtml + "</nav>" +
+      "  </div>" +
+      '  <div class="topbar-right">' +
+      '    <button class="search-trigger" id="open-search" type="button">' +
+      SEARCH_SVG +
+      '      <span class="search-placeholder">Search docs...</span>' +
+      '      <kbd>Ctrl K</kbd>' +
+      "    </button>" +
+      '    <a class="icon-btn accent" href="' + root + 'index.html#download">Download</a>' +
+      '    <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle color theme"></button>' +
+      "  </div>" +
+      "</div>";
   }
 
   function syncThemeLabel() {
@@ -124,17 +163,23 @@
     });
   }
 
-  /* Inject Sidebar */
+  /* Inject Sidebar (docs layout & mobile drawer on landing page) */
   var sidebar = document.getElementById("sidebar");
+  if (!sidebar && layout === "landing") {
+    sidebar = document.createElement("aside");
+    sidebar.className = "sidebar";
+    sidebar.id = "sidebar";
+    document.body.appendChild(sidebar);
+  }
   if (sidebar) {
     var html = "";
     NAV_GROUPS.forEach(function (group) {
       html += '<div class="nav-group"><div class="nav-group-title">' + group.title + '</div><ul class="nav-list">';
       group.items.forEach(function (item) {
         var active = item.path === currentPage ? " active" : "";
-        html += '<li><a class="nav-link' + active + '" href="' + root + item.path + '">' + item.title + '</a></li>';
+        html += '<li><a class="nav-link' + active + '" href="' + root + item.path + '">' + item.title + "</a></li>";
       });
-      html += '</ul></div>';
+      html += "</ul></div>";
     });
     sidebar.innerHTML = html;
   }
@@ -167,14 +212,14 @@
       pagerHtml +=
         '<a class="pager-link prev" href="' + root + prev.path + '">' +
         '<span class="pager-label">Previous</span>' +
-        '<span class="pager-title">' + prev.title + '</span></a>';
+        '<span class="pager-title">' + prev.title + "</span></a>";
     }
     if (idx >= 0 && idx + 1 < FLAT_PAGES.length) {
       var next = FLAT_PAGES[idx + 1];
       pagerHtml +=
         '<a class="pager-link next" href="' + root + next.path + '">' +
         '<span class="pager-label">Next</span>' +
-        '<span class="pager-title">' + next.title + '</span></a>';
+        '<span class="pager-title">' + next.title + "</span></a>";
     }
     pagerEl.innerHTML = pagerHtml;
   }
@@ -185,13 +230,12 @@
   if (tocList && mainContent) {
     var headings = mainContent.querySelectorAll("h2[id], h3[id]");
     var tocHtml = "";
-    var tocLinks = [];
     headings.forEach(function (h) {
       var sub = h.tagName === "H3" ? " sub" : "";
-      tocHtml += '<li><a class="' + sub.trim() + '" href="#' + h.id + '">' + h.textContent + '</a></li>';
+      tocHtml += '<li><a class="' + sub.trim() + '" href="#' + h.id + '">' + h.textContent + "</a></li>";
     });
     tocList.innerHTML = tocHtml;
-    tocLinks = Array.prototype.slice.call(tocList.querySelectorAll("a"));
+    var tocLinks = Array.prototype.slice.call(tocList.querySelectorAll("a"));
 
     if (tocLinks.length > 0 && "IntersectionObserver" in window) {
       var observer = new IntersectionObserver(
@@ -213,7 +257,29 @@
     }
   }
 
-  /* Melody Syntax Highlighter (pure single-pass tokenizer -> escaped HTML) */
+  /* Copy utility */
+  function copyTextWithFeedback(text, btn, idleText) {
+    function done() {
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = idleText; }, 1400);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(); });
+    } else {
+      fallbackCopy();
+    }
+    function fallbackCopy() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(ta);
+      done();
+    }
+  }
+
+  /* Melody Syntax Highlighter */
   function escHtml(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
@@ -314,21 +380,7 @@
       btn.className = "copy-btn";
       btn.textContent = "Copy";
       btn.addEventListener("click", function () {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(raw).then(function () {
-            btn.textContent = "Copied";
-            setTimeout(function () { btn.textContent = "Copy"; }, 1400);
-          });
-        } else {
-          var ta = document.createElement("textarea");
-          ta.value = raw;
-          document.body.appendChild(ta);
-          ta.select();
-          try { document.execCommand("copy"); } catch (e) {}
-          document.body.removeChild(ta);
-          btn.textContent = "Copied";
-          setTimeout(function () { btn.textContent = "Copy"; }, 1400);
-        }
+        copyTextWithFeedback(raw, btn, "Copy");
       });
       head.appendChild(label);
       head.appendChild(btn);
@@ -336,6 +388,13 @@
       wrap.appendChild(head);
       wrap.appendChild(pre);
     }
+  });
+
+  /* Inline copy buttons */
+  document.querySelectorAll("[data-copy]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      copyTextWithFeedback(btn.getAttribute("data-copy") || "", btn, "Copy");
+    });
   });
 
   /* Platform / example tabs */
@@ -358,12 +417,12 @@
   modalBackdrop.innerHTML =
     '<div class="search-modal" role="dialog" aria-modal="true" aria-label="Search Melody documentation">' +
     '  <div class="search-input-row">' +
-    '    <span>&#128269;</span>' +
-    '    <input id="search-box" type="text" placeholder="Search functions, modules, syntax, CLI flags..." autocomplete="off">' +
+    SEARCH_SVG +
+    '    <input id="search-box" type="text" placeholder="Search functions, modules, syntax, CLI flags, downloads..." autocomplete="off">' +
     '    <button class="copy-btn" id="close-search" type="button">Esc</button>' +
-    '  </div>' +
+    "  </div>" +
     '  <div class="search-results" id="search-results"></div>' +
-    '</div>';
+    "</div>";
   document.body.appendChild(modalBackdrop);
 
   var searchBox = document.getElementById("search-box");
@@ -401,11 +460,11 @@
         return (
           '<a class="search-item' + (idx === 0 ? " selected" : "") + '" href="' + root + item.url + '">' +
           '  <div class="search-item-head">' +
-          '    <span class="search-item-title">' + escHtml(item.title) + '</span>' +
-          '    <span class="search-item-cat">' + escHtml(item.category) + '</span>' +
-          '  </div>' +
-          '  <div class="search-item-desc">' + escHtml(item.summary) + '</div>' +
-          '</a>'
+          '    <span class="search-item-title">' + escHtml(item.title) + "</span>" +
+          '    <span class="search-item-cat">' + escHtml(item.category) + "</span>" +
+          "  </div>" +
+          '  <div class="search-item-desc">' + escHtml(item.summary) + "</div>" +
+          "</a>"
         );
       })
       .join("");

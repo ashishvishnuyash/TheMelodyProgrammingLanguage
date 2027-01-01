@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Getting Started &amp; REPL — Melody Documentation</title>
+  <title>Download, Install &amp; REPL — Melody Documentation</title>
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/style.css">
 </head>
 <body data-root="../" data-page="tutorials/getting-started.html">
@@ -11,11 +12,86 @@
   <div class="shell">
     <aside class="sidebar" id="sidebar"></aside>
     <main class="content">
-      <div class="breadcrumb"><a href="../index.html">Docs</a> / Tutorials / Getting Started &amp; REPL</div>
-      <h1>Getting Started &amp; REPL</h1>
-      <p class="lead">Build Melody from its C11 sources in seconds, run your first <code>.mdy</code> file, and explore the interactive REPL.</p>
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Tutorials / Download, Install &amp; REPL</div>
+      <h1>Download, Install &amp; REPL</h1>
+      <p class="lead">Install the prebuilt Melody v0.1.0 installers for Windows and Linux in one minute, or compile directly from C11 sources.</p>
 
-      <h2 id="prerequisites">Prerequisites</h2>
+      <h2 id="download-install">1. Download Prebuilt Installers (v0.1.0)</h2>
+      <p>
+        Official <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">GitHub Release v0.1.0</a> packages include the compiled <code>melody</code> binary (with libcurl HTTPS/WebSockets, SQLite 3, and Win32/GTK 3 UI), standard library (<code>lib/</code>), examples, WebSocket chat app (<code>chat-app/</code>), Gemini web app (<code>gemini-web/</code>), and offline docs.
+      </p>
+
+      <div class="download-grid">
+        <article class="dl-card featured">
+          <div>
+            <div class="dl-os">
+              <h3>Windows (x64)</h3>
+              <span class="dl-badge">3.0 MiB</span>
+            </div>
+            <p>Setup wizard adding <code>melody</code>, <code>melody-chat</code>, and <code>melody-gemini</code> to <code>PATH</code> with Start Menu shortcuts and clean uninstall.</p>
+            <div class="dl-actions">
+              <a class="btn primary sm" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/Melody-0.1.0-windows-x64-setup.exe">Download Setup (.exe)</a>
+              <a class="dl-secondary" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/Melody-0.1.0-windows-x64.zip">Portable ZIP (.zip)</a>
+            </div>
+          </div>
+          <div class="cmd-box">
+            <code>.\Melody-0.1.0-windows-x64-setup.exe /Q</code>
+            <button class="copy-btn" type="button" data-copy=".\Melody-0.1.0-windows-x64-setup.exe /Q">Copy</button>
+          </div>
+        </article>
+
+        <article class="dl-card">
+          <div>
+            <div class="dl-os">
+              <h3>Debian / Ubuntu</h3>
+              <span class="dl-badge">2.0 MiB</span>
+            </div>
+            <p>Installs into <code>/usr/local/bin</code> and <code>/usr/local/share/melody</code> with automatic <code>libcurl</code> and <code>GTK 3</code> runtime dependencies.</p>
+            <div class="dl-actions">
+              <a class="btn primary sm" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/melody_0.1.0_amd64.deb">Download .deb</a>
+            </div>
+          </div>
+          <div class="cmd-box">
+            <code>sudo apt install ./melody_0.1.0_amd64.deb</code>
+            <button class="copy-btn" type="button" data-copy="sudo apt install ./melody_0.1.0_amd64.deb">Copy</button>
+          </div>
+        </article>
+
+        <article class="dl-card">
+          <div>
+            <div class="dl-os">
+              <h3>Linux (.tar.gz)</h3>
+              <span class="dl-badge">2.4 MiB</span>
+            </div>
+            <p>Portable archive for any x86_64 Linux distribution with interactive or unattended <code>install.sh</code> (<code>--user</code> or <code>--prefix</code>).</p>
+            <div class="dl-actions">
+              <a class="btn primary sm" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/Melody-0.1.0-linux-x86_64.tar.gz">Download .tar.gz</a>
+            </div>
+          </div>
+          <div class="cmd-box">
+            <code>./install.sh --user</code>
+            <button class="copy-btn" type="button" data-copy="tar -xzf Melody-0.1.0-linux-x86_64.tar.gz && ./Melody-0.1.0-linux-x86_64/install.sh --user">Copy</button>
+          </div>
+        </article>
+      </div>
+
+      <div class="dl-extras" style="margin-bottom:28px;">
+        <span><strong>Additional Assets:</strong></span>
+        <div class="dl-extra-links">
+          <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/melody-0.1.0.vsix">VS Code Extension (.vsix)</a>
+          <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/download/v0.1.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+          <a href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">View GitHub Release</a>
+        </div>
+      </div>
+
+      <p>Once installed, verify from any terminal:</p>
+      <pre><code class="language-bash">melody version
+# Melody v0.1.0
+
+# Launch the bundled WebSocket chat server
+melody-chat</code></pre>
+
+      <h2 id="prerequisites">2. Prerequisites (Building from Source)</h2>
       <p>
         Melody is written in C11 and compiles with zero third-party downloads for the core language, standard library, and bundled SQLite 3 engine:
       </p>
@@ -68,7 +144,7 @@ make CURL=1 GTK=1</code></pre>
 
       <div class="callout">
         <strong class="callout-title">Working Directory &amp; Imports</strong>
-        Run examples from the repository root so bare imports like <code>import("ml")</code> or <code>import("examples/draft/metrics.mdy")</code> resolve against <code>lib/</code> and relative paths.
+        When running from a source checkout, invoke examples from the repository root so bare imports like <code>import("ml")</code> or <code>import("examples/draft/metrics.mdy")</code> resolve against <code>lib/</code> and relative paths. Installed helpers (<code>melody-chat</code>, <code>melody-gemini</code>) switch directories automatically.
       </div>
 
       <h2 id="first-program">Running Your First Program</h2>
@@ -86,14 +162,14 @@ print("x + y =", x + y)
 print("x ** 2 =", x ** 2)
 print("x // 3 =", x // 3)</code></pre>
       <p>Execute it with either <code>run</code> or the file shorthand:</p>
-      <pre><code class="language-powershell">.\build\melody.exe run examples/hello.mdy
-.\build\melody.exe examples/hello.mdy</code></pre>
+      <pre><code class="language-powershell">melody run examples/hello.mdy
+melody examples/hello.mdy</code></pre>
 
       <h2 id="using-the-repl">Using the Interactive REPL</h2>
       <p>
         Launch the REPL by running <code>melody</code> with no arguments or with <code>repl</code>:
       </p>
-      <pre><code class="language-powershell">.\build\melody.exe repl</code></pre>
+      <pre><code class="language-powershell">melody repl</code></pre>
       <pre><code class="language-text">Melody v0.1.0 - Interactive REPL
 Type 'exit' to quit.
 
@@ -112,7 +188,7 @@ Goodbye.</code></pre>
 
       <h2 id="watch-mode">Live Reload with Watch Mode</h2>
       <p>During rapid iteration, use <code>--watch</code> to poll the file every second and re-run whenever its modification timestamp changes:</p>
-      <pre><code class="language-powershell">.\build\melody.exe run --watch app.mdy</code></pre>
+      <pre><code class="language-powershell">melody run --watch app.mdy</code></pre>
       <p>Press <code>Ctrl+C</code> to stop watching.</p>
 
       <nav class="pager" id="pager"></nav>
