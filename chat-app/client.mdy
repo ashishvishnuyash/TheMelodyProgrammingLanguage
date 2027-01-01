@@ -1,0 +1,79 @@
+# Melody CLI WebSocket Client for Melody Chat
+# Uses Melody's built-in http.ws_* client (src/stdlib/websocket.inc).
+
+let http = import("http")
+let codec = import("json")
+let cli = import("cli")
+
+cli.option("--url", "WebSocket URL", "ws://127.0.0.1:8796/ws")
+cli.option("--room", "Room slug", "general")
+cli.option("--user", "Display name", "MelodyCLI")
+cli.option("--send", "Send one message, print response, and exit", "")
+cli.option("--count", "Messages to read in listen mode (0 = continuous)", 0)
+let cfg = cli.parse()
+
+if (!http.has("ws_open")) {
+    print("Error: This Melody build lacks libcurl WebSocket support (http.ws_open).")
+    throw "Missing WebSocket client support"
+}
+
+let ws = http.ws_open(cfg.url)
+http.ws_send(ws, codec.stringify({
+    "type": "join",
+    "room": cfg.room,
+    "user": cfg.user
+}))
+
+let sent_message = false
+let printed = 0
+let keep_going = true
+
+while (keep_going) {
+    let raw = null
+    try {
+        raw = http.ws_read(ws)
+    } catch (err) {
+        if (str(err).find("timeout") >= 0) {
+            if (cfg.send != "" && sent_message) {
+                keep_going = false
+            } else {
+                http.ws_send(ws, codec.stringify({"type": "ping"}))
+            }
+            continue
+        }
+        print("Read error:", err)
+        break
+    }
+
+    if (raw == null) { break }
+
+    let msg = codec.parse(raw)
+    let mtype = msg.get("type", "")
+
+    if (mtype == "welcome") {
+        print("Connected to #" + msg.room + " as " + msg.user)
+        for (item in msg.get("messages", [])) {
+            print("[" + item.author + "] " + item.body)
+        }
+        if (cfg.send != "" && !sent_message) {
+            http.ws_send(ws, codec.stringify({"type": "chat", "text": cfg.send}))
+            sent_message = true
+        }
+    } elif (mtype == "message" && msg.has("message")) {
+        let item = msg.message
+        print("[" + item.author + "] " + item.body)
+        printed += 1
+        if (cfg.send != "" && sent_message && item.author == cfg.user) {
+            keep_going = false
+        } elif (cfg.count > 0 && printed >= cfg.count) {
+            keep_going = false
+        }
+    } elif (mtype == "notice") {
+        print("* " + msg.get("text", ""))
+    } elif (mtype == "error") {
+        print("Server error:", msg.get("error", ""))
+        if (cfg.send != "") { keep_going = false }
+    }
+}
+
+http.ws_close(ws)

@@ -1,0 +1,402 @@
+# Melody Real-Time WebSocket Chat Server
+
+let ws = native("ws_server.mdyext")
+let store = import("store.mdy")
+let codec = import("json")
+let file = import("file")
+let time = import("time")
+let cli = import("cli")
+let url = import("url")
+
+let base_dir = "."
+if (file.exists("chat-app/index.html")) {
+    base_dir = "chat-app"
+}
+
+cli.option("--host", "Bind host", "127.0.0.1")
+cli.option("--port", "HTTP & WebSocket port", 8796)
+cli.option("--db", "SQLite database path", base_dir + "/chat.db")
+cli.option("--history", "Initial room history limit", 60)
+cli.option("--limit", "Stop after N events (0 = run until Ctrl+C)", 0)
+let config = cli.parse()
+
+fn load_page() {
+    let target = base_dir + "/index.html"
+    if (file.exists(target)) {
+        return file.read(target)
+    }
+    return "<!doctype html><html><body><h1>Missing chat-app/index.html</h1></body></html>"
+}
+
+let page_html = load_page()
+let favicon_svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='#175942' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'><path d='M5 7h22a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H13l-6 5v-5H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z'/><circle cx='11' cy='15' r='1.4' fill='#175942'/><circle cx='16' cy='15' r='1.4' fill='#175942'/><circle cx='21' cy='15' r='1.4' fill='#175942'/></svg>"
+
+let PALETTE = ["#0f766e", "#1d4ed8", "#b45309", "#9333ea", "#be123c", "#047857", "#0369a1", "#c2410c"]
+let HASH_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_- "
+
+fn pick_color(name) {
+    let h = 0
+    let idx = 1
+    for (ch in name) {
+        let pos = HASH_CHARS.find(ch)
+        if (pos < 0) { pos = 17 }
+        h += (pos + 7) * idx
+        idx += 1
+    }
+    return PALETTE[h % len(PALETTE)]
+}
+
+fn clean_username(raw, cid) {
+    if (type(raw) != "string" || raw.strip() == "") {
+        return "Guest-" + str(cid)
+    }
+    let name = raw.strip().replace("\r", "").replace("\n", " ")
+    if (len(name) > 24) {
+        name = name.substring(0, 24).strip()
+    }
+    if (name == "") { return "Guest-" + str(cid) }
+    return name
+}
+
+fn parse_query(qstr) {
+    let out = {}
+    if (type(qstr) != "string" || qstr == "") { return out }
+    for (pair in qstr.split("&")) {
+        if (pair == "") { continue }
+        let eq = pair.find("=")
+        if (eq < 0) {
+            out[url.decode(pair)] = ""
+        } else {
+            let k = url.decode(pair.substring(0, eq))
+            let v = url.decode(pair.substring(eq + 1))
+            out[k] = v
+        }
+    }
+    return out
+}
+
+let db = store.open_db(config.db)
+let srv = ws.listen(config.host, config.port)
+let sessions = {}
+
+fn send_ws(cid, payload) {
+    return ws.ws_send(srv, cid, codec.stringify(payload))
+}
+
+fn broadcast_room(room, payload, exclude_cid) {
+    let encoded = codec.stringify(payload)
+    for (key in keys(sessions)) {
+        let sess = sessions[key]
+        if (sess.joined && sess.room == room && sess.id != exclude_cid) {
+            ws.ws_send(srv, sess.id, encoded)
+        }
+    }
+}
+
+fn broadcast_all(payload) {
+    let encoded = codec.stringify(payload)
+    for (key in keys(sessions)) {
+        let sess = sessions[key]
+        if (sess.joined) {
+            ws.ws_send(srv, sess.id, encoded)
+        }
+    }
+}
+
+fn room_members(room) {
+    let members = []
+    for (key in keys(sessions)) {
+        let sess = sessions[key]
+        if (sess.joined && sess.room == room) {
+            members.append({
+                "id": sess.id,
+                "user": sess.user,
+                "color": sess.color
+            })
+        }
+    }
+    return members
+}
+
+fn build_rooms_payload() {
+    let counts = {}
+    for (key in keys(sessions)) {
+        let sess = sessions[key]
+        if (sess.joined) {
+            counts[sess.room] = counts.get(sess.room, 0) + 1
+        }
+    }
+    let rooms = store.list_rooms(db)
+    for (r in rooms) {
+        r["online"] = counts.get(r.slug, 0)
+    }
+    return rooms
+}
+
+fn reply_json(cid, status, data) {
+    ws.http_reply(srv, cid, status, "application/json", codec.stringify(data))
+}
+
+fn handle_http(ev) {
+    let cid = ev.client
+    let method = ev.method
+    let path = ev.path
+
+    if (path == "/") {
+        if (method != "GET") { return reply_json(cid, 405, {"ok": false, "error": "Method not allowed"}) }
+        ws.http_reply(srv, cid, 200, "text/html", page_html)
+        return null
+    }
+    if (path == "/favicon.ico") {
+        if (method != "GET") { return reply_json(cid, 405, {"ok": false, "error": "Method not allowed"}) }
+        ws.http_reply(srv, cid, 200, "image/svg+xml", favicon_svg)
+        return null
+    }
+    if (path == "/api/health") {
+        if (method != "GET") { return reply_json(cid, 405, {"ok": false, "error": "Method not allowed"}) }
+        return reply_json(cid, 200, {
+            "ok": true,
+            "runtime": "Melody v0.1.0",
+            "websocket": true,
+            "online_clients": len(keys(sessions)),
+            "rooms": len(store.list_rooms(db))
+        })
+    }
+    if (path == "/api/rooms") {
+        if (method == "GET") {
+            return reply_json(cid, 200, {"ok": true, "rooms": build_rooms_payload()})
+        }
+        if (method == "POST") {
+            let body = null
+            try {
+                body = codec.parse(ev.body)
+            } catch (err) {
+                return reply_json(cid, 400, {"ok": false, "error": "Invalid JSON body."})
+            }
+            if (type(body) != "dict") {
+                return reply_json(cid, 400, {"ok": false, "error": "Expected JSON object."})
+            }
+            let created = store.create_room(db, body.get("name", ""), body.get("topic", ""))
+            if (!created.ok) {
+                return reply_json(cid, 400, created)
+            }
+            let updated_rooms = build_rooms_payload()
+            if (created.created) {
+                broadcast_all({"type": "rooms", "rooms": updated_rooms})
+            }
+            let status = 200
+            if (created.created) { status = 201 }
+            return reply_json(cid, status, {"ok": true, "created": created.created, "room": created.room, "rooms": updated_rooms})
+        }
+        return reply_json(cid, 405, {"ok": false, "error": "Method not allowed"})
+    }
+    if (path == "/api/messages") {
+        if (method != "GET") { return reply_json(cid, 405, {"ok": false, "error": "Method not allowed"}) }
+        let params = parse_query(ev.query)
+        let room = store.slugify(params.get("room", "general"))
+        if (room == "") { room = "general" }
+        if (!store.room_exists(db, room)) {
+            return reply_json(cid, 404, {"ok": false, "error": "Room not found."})
+        }
+        let lim = config.history
+        if (params.has("limit")) {
+            try {
+                lim = int(params["limit"])
+            } catch (err) {
+                lim = config.history
+            }
+        }
+        return reply_json(cid, 200, {
+            "ok": true,
+            "room": room,
+            "messages": store.recent_messages(db, room, lim)
+        })
+    }
+    reply_json(cid, 404, {"ok": false, "error": "Not found"})
+}
+
+fn handle_ws_open(ev) {
+    let cid = ev.client
+    let key = str(cid)
+    sessions[key] = {
+        "id": cid,
+        "user": "Guest-" + key,
+        "room": "general",
+        "color": pick_color("Guest-" + key),
+        "joined": false,
+        "connected_at": time.millis()
+    }
+    send_ws(cid, {
+        "type": "hello",
+        "client_id": cid,
+        "rooms": build_rooms_payload()
+    })
+}
+
+fn handle_ws_join(cid, msg) {
+    let key = str(cid)
+    if (!sessions.has(key)) { return null }
+    let sess = sessions[key]
+    let was_joined = sess.joined
+    let old_room = sess.room
+
+    let user = clean_username(msg.get("user", sess.user), cid)
+    let requested_room = store.slugify(msg.get("room", sess.room))
+    if (requested_room == "" || !store.room_exists(db, requested_room)) {
+        requested_room = "general"
+    }
+
+    sess["user"] = user
+    sess["color"] = pick_color(user)
+    sess["room"] = requested_room
+    sess["joined"] = true
+
+    if (was_joined && old_room != requested_room) {
+        broadcast_room(old_room, {"type": "presence", "room": old_room, "users": room_members(old_room)}, cid)
+        broadcast_room(old_room, {"type": "notice", "room": old_room, "text": user + " moved to #" + requested_room, "ts": time.millis()}, cid)
+    }
+
+    let rooms = build_rooms_payload()
+    let members = room_members(requested_room)
+    let history = store.recent_messages(db, requested_room, config.history)
+
+    send_ws(cid, {
+        "type": "welcome",
+        "client_id": cid,
+        "user": user,
+        "color": sess.color,
+        "room": requested_room,
+        "rooms": rooms,
+        "users": members,
+        "messages": history
+    })
+
+    broadcast_room(requested_room, {"type": "presence", "room": requested_room, "users": members}, cid)
+    if (!was_joined || old_room != requested_room) {
+        broadcast_room(requested_room, {"type": "notice", "room": requested_room, "text": user + " joined #" + requested_room, "ts": time.millis()}, cid)
+    }
+    broadcast_all({"type": "rooms", "rooms": rooms})
+}
+
+fn handle_ws_chat(cid, msg) {
+    let key = str(cid)
+    if (!sessions.has(key)) { return null }
+    let sess = sessions[key]
+    if (!sess.joined) {
+        return send_ws(cid, {"type": "error", "error": "Join a room before sending messages."})
+    }
+
+    let text = msg.get("text", "")
+    if (type(text) != "string") {
+        return send_ws(cid, {"type": "error", "error": "Message text must be a string."})
+    }
+    let clean_text = text.strip()
+    if (clean_text == "") { return null }
+    if (len(clean_text) > 4000) {
+        return send_ws(cid, {"type": "error", "error": "Message exceeds 4000 characters."})
+    }
+
+    let saved = store.add_message(db, sess.room, sess.user, sess.color, clean_text, "chat")
+    broadcast_room(sess.room, {"type": "typing", "room": sess.room, "user": sess.user, "client_id": cid, "active": false}, cid)
+    broadcast_room(sess.room, {"type": "message", "message": saved}, 0)
+    broadcast_all({"type": "rooms", "rooms": build_rooms_payload()})
+}
+
+fn handle_ws_typing(cid, msg) {
+    let key = str(cid)
+    if (!sessions.has(key)) { return null }
+    let sess = sessions[key]
+    if (!sess.joined) { return null }
+    let active = msg.get("active", false) == true
+    broadcast_room(sess.room, {
+        "type": "typing",
+        "room": sess.room,
+        "user": sess.user,
+        "client_id": cid,
+        "active": active
+    }, cid)
+}
+
+fn handle_ws_create_room(cid, msg) {
+    let created = store.create_room(db, msg.get("name", ""), msg.get("topic", ""))
+    if (!created.ok) {
+        return send_ws(cid, {"type": "error", "error": created.error})
+    }
+    let updated_rooms = build_rooms_payload()
+    broadcast_all({"type": "rooms", "rooms": updated_rooms})
+    send_ws(cid, {
+        "type": "room_created",
+        "created": created.created,
+        "room": created.room,
+        "rooms": updated_rooms
+    })
+}
+
+fn handle_ws_message(ev) {
+    let cid = ev.client
+    let msg = null
+    try {
+        msg = codec.parse(ev.data)
+    } catch (err) {
+        return send_ws(cid, {"type": "error", "error": "Invalid JSON WebSocket frame."})
+    }
+    if (type(msg) != "dict") {
+        return send_ws(cid, {"type": "error", "error": "Expected JSON object frame."})
+    }
+
+    let mtype = msg.get("type", "")
+    if (mtype == "join") {
+        handle_ws_join(cid, msg)
+    } elif (mtype == "chat") {
+        handle_ws_chat(cid, msg)
+    } elif (mtype == "typing") {
+        handle_ws_typing(cid, msg)
+    } elif (mtype == "create_room") {
+        handle_ws_create_room(cid, msg)
+    } elif (mtype == "ping") {
+        send_ws(cid, {"type": "pong", "ts": time.millis()})
+    } else {
+        send_ws(cid, {"type": "error", "error": "Unknown frame type: " + str(mtype)})
+    }
+}
+
+fn handle_ws_close(ev) {
+    let key = str(ev.client)
+    if (!sessions.has(key)) { return null }
+    let sess = sessions[key]
+    del sessions[key]
+    if (sess.joined) {
+        broadcast_room(sess.room, {"type": "typing", "room": sess.room, "user": sess.user, "client_id": sess.id, "active": false}, sess.id)
+        broadcast_room(sess.room, {"type": "presence", "room": sess.room, "users": room_members(sess.room)}, sess.id)
+        broadcast_room(sess.room, {"type": "notice", "room": sess.room, "text": sess.user + " left #" + sess.room, "ts": time.millis()}, sess.id)
+        broadcast_all({"type": "rooms", "rooms": build_rooms_payload()})
+    }
+}
+
+print("Melody WebSocket Chat Server listening on http://" + config.host + ":" + str(config.port) + "/  (ws://" + config.host + ":" + str(config.port) + "/ws)")
+print("SQLite database:", config.db)
+
+let handled = 0
+let ticks = 0
+while (true) {
+    let events = ws.poll(srv, 25)
+    for (ev in events) {
+        let etype = ev.type
+        if (etype == "http") {
+            handle_http(ev)
+        } elif (etype == "ws_open") {
+            handle_ws_open(ev)
+        } elif (etype == "ws_message") {
+            handle_ws_message(ev)
+        } elif (etype == "ws_close") {
+            handle_ws_close(ev)
+        }
+        handled += 1
+        if (config.limit > 0 && handled >= config.limit) { break }
+    }
+    if (config.limit > 0 && handled >= config.limit) { break }
+    ticks += 1
+    if (ticks % 400 == 0) { collect() }
+}
+
+ws.close(srv)

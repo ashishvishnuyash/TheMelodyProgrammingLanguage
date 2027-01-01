@@ -1,0 +1,125 @@
+name: Release Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number (without v prefix)'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libcurl4-openssl-dev libgtk-3-dev dpkg-dev
+
+      - name: Build Melody (CURL + GTK 3) and WebSocket extension
+        run: |
+          make CURL=1 GTK=1
+          chmod +x chat-app/build.sh
+          ./chat-app/build.sh
+
+      - name: Resolve release version
+        id: ver
+        run: |
+          RAW="${{ github.event.inputs.version || github.ref_name }}"
+          echo "version=${RAW#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Linux installers (.deb and .tar.gz)
+        run: |
+          bash tools/release/build-linux.sh "${{ steps.ver.outputs.version }}" build/melody chat-app/ws_server.mdyext
+
+      - name: Smoke test tarball install
+        run: |
+          mkdir -p /tmp/melody-ci-test
+          tar -xzf "build/release/Melody-${{ steps.ver.outputs.version }}-linux-x86_64.tar.gz" -C /tmp/melody-ci-test
+          "/tmp/melody-ci-test/Melody-${{ steps.ver.outputs.version }}-linux-x86_64/install.sh" --prefix /tmp/melody-prefix --yes
+          /tmp/melody-prefix/bin/melody version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-installers
+          path: |
+            build/release/*.deb
+            build/release/*.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pinned libcurl
+        shell: pwsh
+        run: ./tools/setup-curl.ps1
+
+      - name: Build Melody and WebSocket extension
+        shell: cmd
+        run: |
+          call build.bat
+          if errorlevel 1 exit /b 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File chat-app\build.ps1
+
+      - name: Resolve release version
+        id: ver
+        shell: pwsh
+        run: |
+          $raw = "${{ github.event.inputs.version || github.ref_name }}"
+          echo "version=$($raw -replace '^v','')" >> $env:GITHUB_OUTPUT
+
+      - name: Build Windows installers (.exe setup, .zip, .vsix)
+        shell: pwsh
+        run: ./tools/release/build-windows.ps1 -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Smoke test Windows install script
+        shell: pwsh
+        run: |
+          Expand-Archive "build/release/Melody-${{ steps.ver.outputs.version }}-windows-x64.zip" -DestinationPath "$env:TEMP\melody-ci-stage" -Force
+          & "$env:TEMP\melody-ci-stage\install.ps1" -Prefix "$env:TEMP\melody-ci-install" -NoPath -NoShortcuts -NoRegistry -Quiet -NoPause
+          & "$env:TEMP\melody-ci-install\bin\melody.exe" version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            build/release/*.exe
+            build/release/*.zip
+            build/release/*.vsix
+
+  publish:
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Compute SHA256SUMS
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*.exe
+            release-assets/*.zip
+            release-assets/*.vsix
+            release-assets/*.deb
+            release-assets/*.tar.gz
+            release-assets/SHA256SUMS.txt

@@ -1,0 +1,128 @@
+# SQLite persistence layer for Melody WebSocket Chat
+
+let sqlite = import("sqlite")
+let time = import("time")
+
+let ALLOWED_SLUG = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+fn slugify(raw) {
+    if (type(raw) != "string") { return "" }
+    let text = raw.strip().lower()
+    let out = ""
+    let last_dash = false
+    for (ch in text) {
+        if (ALLOWED_SLUG.find(ch) >= 0) {
+            out += ch
+            last_dash = false
+        } elif ((ch == " " || ch == "-" || ch == "_" || ch == "/") && out != "" && !last_dash) {
+            out += "-"
+            last_dash = true
+        }
+        if (len(out) >= 32) { break }
+    }
+    while (out.endswith("-")) {
+        out = out.substring(0, len(out) - 1)
+    }
+    return out
+}
+
+fn open_db(db_path) {
+    let db = sqlite.open(db_path)
+    sqlite.exec(db, "CREATE TABLE IF NOT EXISTS rooms (slug TEXT PRIMARY KEY, title TEXT NOT NULL, topic TEXT NOT NULL, created_at INTEGER NOT NULL)")
+    sqlite.exec(db, "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL, author TEXT NOT NULL, color TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'chat', created_at INTEGER NOT NULL)")
+    sqlite.exec(db, "CREATE INDEX IF NOT EXISTS idx_messages_room_id ON messages(room, id)")
+
+    let now = time.millis()
+    sqlite.exec(db, "INSERT OR IGNORE INTO rooms (slug, title, topic, created_at) VALUES (?, ?, ?, ?)", ["general", "General", "Real-time WebSocket lobby", now])
+    sqlite.exec(db, "INSERT OR IGNORE INTO rooms (slug, title, topic, created_at) VALUES (?, ?, ?, ?)", ["melody", "Melody Lang", "Discuss Melody syntax, stdlib, and native extensions", now + 1])
+    sqlite.exec(db, "INSERT OR IGNORE INTO rooms (slug, title, topic, created_at) VALUES (?, ?, ?, ?)", ["random", "Random", "Links, ideas, and live WebSocket tests", now + 2])
+    return db
+}
+
+fn list_rooms(db) {
+    return sqlite.query(
+        db,
+        "SELECT r.slug, r.title, r.topic, r.created_at, COUNT(m.id) AS message_count FROM rooms r LEFT JOIN messages m ON m.room = r.slug GROUP BY r.slug ORDER BY r.created_at ASC, r.slug ASC"
+    )
+}
+
+fn room_exists(db, slug) {
+    if (type(slug) != "string" || slug == "") { return false }
+    let rows = sqlite.query(db, "SELECT 1 AS found FROM rooms WHERE slug = ? LIMIT 1", [slug])
+    return len(rows) > 0
+}
+
+fn create_room(db, raw_name, raw_topic) {
+    if (type(raw_name) != "string") {
+        return {"ok": false, "error": "Room name must be a string."}
+    }
+    let clean_title = raw_name.strip()
+    if (clean_title == "") {
+        return {"ok": false, "error": "Room name cannot be empty."}
+    }
+    if (len(clean_title) > 40) {
+        clean_title = clean_title.substring(0, 40)
+    }
+    let slug = slugify(clean_title)
+    if (slug == "") {
+        return {"ok": false, "error": "Room name must include letters or digits."}
+    }
+
+    let existing = sqlite.query(
+        db,
+        "SELECT r.slug, r.title, r.topic, r.created_at, COUNT(m.id) AS message_count FROM rooms r LEFT JOIN messages m ON m.room = r.slug WHERE r.slug = ? GROUP BY r.slug LIMIT 1",
+        [slug]
+    )
+    if (len(existing) > 0) {
+        return {"ok": true, "created": false, "room": existing[0]}
+    }
+
+    let topic = "Custom WebSocket room"
+    if (type(raw_topic) == "string" && raw_topic.strip() != "") {
+        topic = raw_topic.strip()
+        if (len(topic) > 120) { topic = topic.substring(0, 120) }
+    }
+
+    let now = time.millis()
+    sqlite.exec(db, "INSERT INTO rooms (slug, title, topic, created_at) VALUES (?, ?, ?, ?)", [slug, clean_title, topic, now])
+    return {
+        "ok": true,
+        "created": true,
+        "room": {"slug": slug, "title": clean_title, "topic": topic, "created_at": now, "message_count": 0}
+    }
+}
+
+fn add_message(db, room, author, color, body, kind) {
+    let ts = time.millis()
+    sqlite.exec(
+        db,
+        "INSERT INTO messages (room, author, color, body, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [room, author, color, body, kind, ts]
+    )
+    let rows = sqlite.query(
+        db,
+        "SELECT id, room, author, color, body, kind, created_at FROM messages WHERE id = last_insert_rowid() LIMIT 1"
+    )
+    return rows[0]
+}
+
+fn recent_messages(db, room, limit) {
+    let lim = limit
+    if (type(lim) != "int" || lim < 1) { lim = 60 }
+    if (lim > 200) { lim = 200 }
+    return sqlite.query(
+        db,
+        "SELECT id, room, author, color, body, kind, created_at FROM (SELECT id, room, author, color, body, kind, created_at FROM messages WHERE room = ? ORDER BY id DESC LIMIT ?) ORDER BY id ASC",
+        [room, lim]
+    )
+}
+
+return {
+    "slugify": slugify,
+    "open_db": open_db,
+    "list_rooms": list_rooms,
+    "room_exists": room_exists,
+    "create_room": create_room,
+    "add_message": add_message,
+    "recent_messages": recent_messages
+}
