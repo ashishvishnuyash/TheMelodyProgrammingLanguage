@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gemini 3.8 Flash · Melody AI Studio</title>
+  <link rel="icon" href="/favicon.ico">
+  <style>
+    :root {
+      --bg: #f4f4ed;
+      --surface: #fffefa;
+      --subtle: #eceee6;
+      --ink: #1e2a26;
+      --soft: #56665f;
+      --line: #cfd6ce;
+      --accent: #175942;
+      --accent-hover: #1f7456;
+      --accent-soft: #e2efe9;
+      --code-bg: #151f1b;
+      --code-ink: #e8f1ed;
+      --danger: #a32c22;
+      --danger-bg: #fbeceb;
+      --shadow: 0 12px 30px rgba(20, 42, 33, 0.07);
+      --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+      --serif: Georgia, serif;
+      --mono: "Cascadia Code", Consolas, monospace;
+    }
+    [data-theme="dark"] {
+      --bg: #0f1714;
+      --surface: #15211c;
+      --subtle: #1c2b25;
+      --ink: #e5ede9;
+      --soft: #9eb1a9;
+      --line: #283a33;
+      --accent: #38b889;
+      --accent-hover: #4fd1a1;
+      --accent-soft: #163328;
+      --code-bg: #0b110f;
+      --code-ink: #e5ede9;
+      --danger: #f08e86;
+      --danger-bg: #2d1615;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15.5px/1.6 var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 19px;
+      letter-spacing: -0.03em;
+    }
+    .brand svg { width: 26px; height: 26px; color: var(--accent); }
+    .pill {
+      font: 600 11.5px/1 var(--mono);
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .layout {
+      flex: 1;
+      max-width: 1320px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 310px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .sidebar {
+      position: sticky;
+      top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel h2 {
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--soft);
+      margin: 0 0 4px;
+    }
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--soft);
+      margin-bottom: 5px;
+    }
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 14px;
+    }
+    textarea { resize: vertical; }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .check-row input { width: auto; accent-color: var(--accent); }
+    button {
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      padding: 8px 13px;
+      background: var(--bg);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    [data-theme="dark"] button.primary { color: #071912; }
+    button.primary:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .chat-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: calc(100vh - 120px);
+    }
+    .messages {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 46px 24px;
+    }
+    .empty-state h1 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: clamp(28px, 4vw, 40px);
+      margin: 0 0 10px;
+    }
+    .empty-state p { color: var(--soft); max-width: 560px; margin: 0 auto 20px; }
+    .samples {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    .msg {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .msg.user {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+    }
+    .msg.error {
+      background: var(--danger-bg);
+      border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+      color: var(--danger);
+    }
+    .msg-role {
+      font: 700 11.5px/1 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--soft);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .msg-body { word-wrap: break-word; }
+    .msg-body p { margin: 0 0 10px; }
+    .msg-body p:last-child { margin-bottom: 0; }
+    .msg-body pre {
+      background: var(--code-bg);
+      color: var(--code-ink);
+      padding: 12px 14px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font: 13px/1.55 var(--mono);
+      margin: 10px 0;
+    }
+    .msg-body code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: var(--subtle);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    .msg-body pre code { background: none; padding: 0; }
+    details.meta-box {
+      margin-top: 12px;
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+      font-size: 13.5px;
+    }
+    details.meta-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--accent);
+      user-select: none;
+    }
+    .tag-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .tag {
+      font: 12px/1.3 var(--mono);
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 10px;
+    }
+    .cite-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      font-size: 13px;
+    }
+    .composer {
+      position: sticky;
+      bottom: 16px;
+    }
+    .composer-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+    .composer textarea {
+      min-height: 58px;
+      max-height: 220px;
+    }
+    .status-line {
+      font-size: 12.5px;
+      color: var(--soft);
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 14v6m8-15v22m8-17v14m8-11v5"/>
+      </svg>
+      <span>Melody &times; Gemini Interactions</span>
+      <span class="pill" id="model-badge">models/gemini-3.8-flash</span>
+    </div>
+    <div class="header-actions">
+      <span class="pill" id="health-pill">Checking backend...</span>
+      <button type="button" id="new-chat">New Thread</button>
+      <button type="button" id="theme-btn">Dark</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel sidebar">
+      <h2>Interaction Config</h2>
+
+      <div>
+        <label for="api-key">Gemini API Key <span id="env-note">(optional if set in env/.env)</span></label>
+        <input id="api-key" type="password" placeholder="Uses server GEMINI_API_KEY if blank">
+      </div>
+
+      <div>
+        <label for="model">Model</label>
+        <select id="model">
+          <option value="models/gemini-3.8-flash" selected>models/gemini-3.8-flash</option>
+          <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+          <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+          <option value="gemini-4-neon">gemini-4-neon</option>
+          <option value="gemini-4-carbon">gemini-4-carbon</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="thinking">Thinking Level</label>
+        <select id="thinking">
+          <option value="low">low</option>
+          <option value="medium" selected>medium</option>
+          <option value="high">high</option>
+          <option value="off">off (omit)</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="max-tokens">max_output_tokens</label>
+        <input id="max-tokens" type="number" min="1" max="65536" value="65536">
+      </div>
+
+      <div>
+        <label for="system-inst">System Instruction (optional)</label>
+        <textarea id="system-inst" rows="3" placeholder="Optional system guidance..."></textarea>
+      </div>
+
+      <label class="check-row">
+        <input id="use-search" type="checkbox" checked>
+        <span>Enable <code>google_search</code> grounding</span>
+      </label>
+
+      <label class="check-row">
+        <input id="multi-turn" type="checkbox" checked>
+        <span>Keep thread via <code>previous_interaction_id</code></span>
+      </label>
+
+      <div class="status-line">
+        <span>Interaction ID: <code id="prev-id-label">none</code></span>
+      </div>
+    </aside>
+
+    <main class="chat-col">
+      <div class="messages" id="messages">
+        <section class="panel empty-state" id="empty-state">
+          <h1>Run Gemini 3.8 Flash from Melody.</h1>
+          <p>
+            Requests go from this browser page to your local <code>melody</code> HTTP server, which calls
+            <code>POST /v1beta/interactions</code> over HTTPS with <code>google_search</code> grounding and
+            configurable <code>thinking_level</code>.
+          </p>
+          <div class="samples">
+            <button type="button" class="sample-btn">What are the latest headlines in AI research today?</button>
+            <button type="button" class="sample-btn">Write a Melody script that computes prime numbers and explain it.</button>
+            <button type="button" class="sample-btn">Compare TCP sockets and WebSockets with concise examples.</button>
+          </div>
+        </section>
+      </div>
+
+      <form class="panel composer" id="prompt-form">
+        <div class="composer-row">
+          <textarea id="prompt" placeholder="Ask Gemini 3.8 Flash anything... (Ctrl+Enter to send)"></textarea>
+          <button type="submit" class="primary" id="send-btn">Send</button>
+        </div>
+        <div class="status-line">
+          <span id="status-text">Ready</span>
+          <span>Powered by Melody <code>web</code> + <code>http</code> (libcurl)</span>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <script>
+    const byId = id => document.getElementById(id);
+    const messagesEl = byId("messages");
+    const emptyState = byId("empty-state");
+    const form = byId("prompt-form");
+    const promptEl = byId("prompt");
+    const sendBtn = byId("send-btn");
+    const statusText = byId("status-text");
+    const modelEl = byId("model");
+    const thinkingEl = byId("thinking");
+    const maxTokensEl = byId("max-tokens");
+    const apiKeyEl = byId("api-key");
+    const sysInstEl = byId("system-inst");
+    const useSearchEl = byId("use-search");
+    const multiTurnEl = byId("multi-turn");
+    const prevIdLabel = byId("prev-id-label");
+    const healthPill = byId("health-pill");
+    const modelBadge = byId("model-badge");
+    const themeBtn = byId("theme-btn");
+
+    let previousInteractionId = "";
+    let busy = false;
+
+    try {
+      const savedTheme = localStorage.getItem("melody-gemini-theme");
+      if (savedTheme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+      const sessionKey = sessionStorage.getItem("melody-gemini-key");
+      if (sessionKey) apiKeyEl.value = sessionKey;
+    } catch {}
+
+    function syncTheme() {
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      themeBtn.textContent = dark ? "Light" : "Dark";
+    }
+    syncTheme();
+    themeBtn.onclick = () => {
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      if (dark) document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", "dark");
+      try { localStorage.setItem("melody-gemini-theme", dark ? "light" : "dark"); } catch {}
+      syncTheme();
+    };
+
+    apiKeyEl.addEventListener("input", () => {
+      try { sessionStorage.setItem("melody-gemini-key", apiKeyEl.value); } catch {}
+    });
+
+    modelEl.addEventListener("change", () => {
+      modelBadge.textContent = modelEl.value;
+    });
+
+    byId("new-chat").onclick = () => {
+      previousInteractionId = "";
+      prevIdLabel.textContent = "none";
+      messagesEl.innerHTML = "";
+      messagesEl.appendChild(emptyState);
+      emptyState.style.display = "block";
+      statusText.textContent = "Started a fresh thread";
+    };
+
+    document.querySelectorAll(".sample-btn").forEach(btn => {
+      btn.onclick = () => {
+        promptEl.value = btn.textContent;
+        promptEl.focus();
+      };
+    });
+
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderMarkdown(text) {
+      const src = String(text || "");
+      const blocks = src.split(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g);
+      let html = "";
+      for (let i = 0; i < blocks.length; i += 3) {
+        const prose = blocks[i] || "";
+        prose.split(/\n{2,}/).forEach(para => {
+          const trimmed = para.trim();
+          if (!trimmed) return;
+          const formatted = esc(trimmed)
+            .replace(/`([^`]+)`/g, "<code>$1</code>")
+            .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+            .replace(/\n/g, "<br>");
+          html += "<p>" + formatted + "</p>";
+        });
+        if (i + 2 < blocks.length) {
+          const code = blocks[i + 2] || "";
+          html += "<pre><code>" + esc(code.replace(/\n$/, "")) + "</code></pre>";
+        }
+      }
+      return html || "<p>(empty text response)</p>";
+    }
+
+    function addUserMessage(text) {
+      emptyState.style.display = "none";
+      const card = document.createElement("article");
+      card.className = "msg user";
+      card.innerHTML =
+        '<div class="msg-role"><span>You</span><span>' + esc(modelEl.value) + '</span></div>' +
+        '<div class="msg-body">' + renderMarkdown(text) + '</div>';
+      messagesEl.appendChild(card);
+      card.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    function addAssistantMessage(data) {
+      const card = document.createElement("article");
+      card.className = "msg";
+
+      const metaRight = [data.status || "done", data.interaction_id ? "id: " + data.interaction_id : ""]
+        .filter(Boolean).join(" · ");
+
+      let extra = "";
+      if (data.thoughts) {
+        extra +=
+          '<details class="meta-box"><summary>Thinking summary</summary>' +
+          '<div class="msg-body" style="margin-top:8px">' + renderMarkdown(data.thoughts) + '</div></details>';
+      }
+      if (Array.isArray(data.search_queries) && data.search_queries.length) {
+        extra +=
+          '<details class="meta-box" open><summary>Google Search queries (' + data.search_queries.length + ')</summary>' +
+          '<div class="tag-list">' + data.search_queries.map(q => '<span class="tag">' + esc(q) + '</span>').join("") + '</div></details>';
+      }
+      if (Array.isArray(data.citations) && data.citations.length) {
+        const seen = new Set();
+        const unique = data.citations.filter(c => {
+          if (!c.url || seen.has(c.url)) return false;
+          seen.add(c.url);
+          return true;
+        });
+        if (unique.length) {
+          extra +=
+            '<details class="meta-box" open><summary>Sources (' + unique.length + ')</summary><ul class="cite-list">' +
+            unique.map(c => '<li><a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.title || c.url) + '</a></li>').join("") +
+            '</ul></details>';
+        }
+      }
+      if (data.usage || data.raw) {
+        extra +=
+          '<details class="meta-box"><summary>Raw interaction JSON &amp; usage</summary>' +
+          '<pre><code>' + esc(JSON.stringify(data.raw || data, null, 2)) + '</code></pre></details>';
+      }
+
+      card.innerHTML =
+        '<div class="msg-role"><span>Gemini</span><span>' + esc(metaRight) + '</span></div>' +
+        '<div class="msg-body">' + renderMarkdown(data.answer) + '</div>' +
+        extra;
+
+      messagesEl.appendChild(card);
+      card.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    function addErrorMessage(title, detail) {
+      emptyState.style.display = "none";
+      const card = document.createElement("article");
+      card.className = "msg error";
+      card.innerHTML =
+        '<div class="msg-role"><span>Error</span></div>' +
+        '<div class="msg-body"><p><strong>' + esc(title) + '</strong></p>' +
+        (detail ? '<pre><code>' + esc(detail) + '</code></pre>' : '') + '</div>';
+      messagesEl.appendChild(card);
+      card.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        if (data.default_model) {
+          const exists = Array.from(modelEl.options).some(o => o.value === data.default_model);
+          if (!exists) {
+            const opt = document.createElement("option");
+            opt.value = data.default_model;
+            opt.textContent = data.default_model;
+            modelEl.appendChild(opt);
+          }
+          modelEl.value = data.default_model;
+          modelBadge.textContent = data.default_model;
+        }
+        if (data.default_thinking) thinkingEl.value = data.default_thinking;
+        if (data.default_max_tokens) maxTokensEl.value = data.default_max_tokens;
+        healthPill.textContent = data.has_env_key
+          ? "Melody Ready · Server Key Set"
+          : "Melody Ready · Enter API Key";
+        if (!data.supports_https) {
+          healthPill.textContent = "Rebuild with libcurl for HTTPS";
+        }
+      } catch {
+        healthPill.textContent = "Backend unreachable";
+      }
+    }
+    checkHealth();
+
+    async function submitPrompt() {
+      if (busy) return;
+      const input = promptEl.value.trim();
+      if (!input) return;
+
+      const bodyObj = {
+        input,
+        model: modelEl.value,
+        thinking_level: thinkingEl.value,
+        max_output_tokens: Number(maxTokensEl.value) || 65536,
+        use_search: useSearchEl.checked,
+        system_instruction: sysInstEl.value,
+        previous_interaction_id: multiTurnEl.checked ? previousInteractionId : "",
+        api_key: apiKeyEl.value.trim()
+      };
+      const payloadStr = JSON.stringify(bodyObj);
+      if (new TextEncoder().encode(payloadStr).length > 16000) {
+        addErrorMessage("Request exceeds Melody local web body limit (16 KiB).", "Shorten the prompt or system instruction.");
+        return;
+      }
+
+      busy = true;
+      sendBtn.disabled = true;
+      promptEl.value = "";
+      addUserMessage(input);
+      statusText.textContent = "Calling Gemini Interactions API via Melody...";
+
+      const started = performance.now();
+      try {
+        const res = await fetch("/api/interact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payloadStr
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          addErrorMessage(data.error || "Request failed", data.detail || "");
+          statusText.textContent = "Error";
+        } else {
+          if (data.interaction_id && multiTurnEl.checked) {
+            previousInteractionId = data.interaction_id;
+            prevIdLabel.textContent = data.interaction_id;
+          }
+          addAssistantMessage(data);
+          const secs = ((performance.now() - started) / 1000).toFixed(2);
+          statusText.textContent = "Completed in " + secs + "s";
+        }
+      } catch (err) {
+        addErrorMessage("Failed to reach Melody backend", String(err));
+        statusText.textContent = "Connection error";
+      } finally {
+        busy = false;
+        sendBtn.disabled = false;
+        promptEl.focus();
+      }
+    }
+
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      submitPrompt();
+    });
+    promptEl.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        submitPrompt();
+      }
+    });
+  </script>
+</body>
+</html>

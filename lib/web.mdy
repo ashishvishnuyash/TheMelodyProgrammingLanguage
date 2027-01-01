@@ -1,0 +1,99 @@
+# Local development server. One text request per connection.
+let net = import("net")
+let codec = import("json")
+
+fn receive(client) {
+    let chunk = net.recv(client, 4096)
+    if (chunk == "") { throw "Connection closed" }
+    return chunk
+}
+
+fn request(client) {
+    let raw = ""
+    while (raw.find("\r\n\r\n") < 0) {
+        if (len(raw) >= 8192) { throw "Headers too large" }
+        raw += receive(client)
+    }
+    let boundary = raw.find("\r\n\r\n")
+    if (boundary > 8192) { throw "Headers too large" }
+    let lines = raw.substring(0, boundary).split("\r\n")
+    let parts = lines[0].split(" ")
+    if (len(parts) != 3 || !parts[1].startswith("/") || !parts[2].startswith("HTTP/1.")) {
+        throw "Invalid request"
+    }
+    let headers = {}
+    for (i = 1; i < len(lines); i += 1) {
+        let cut = lines[i].find(":")
+        if (cut < 1) { throw "Invalid header" }
+        let key = lines[i].substring(0, cut).strip().lower()
+        if (key == "transfer-encoding" || (key == "content-length" && headers.has(key))) {
+            throw "Unsupported request framing"
+        }
+        headers[key] = lines[i].substring(cut + 1).strip()
+    }
+    let size = int(headers.get("content-length", "0"))
+    if (size < 0 || size > 16384) { throw "Invalid body length" }
+    let body = raw.substring(boundary + 4)
+    while (len(body) < size) { body += receive(client) }
+    return {"method": parts[0], "path": parts[1].split("?")[0], "headers": headers, "body": body.substring(0, size)}
+}
+
+fn response(status, mime, body) {
+    return {"status": status, "mime": mime, "body": body}
+}
+
+fn json(data) {
+    return response(200, "application/json", codec.stringify(data))
+}
+
+fn html(page) {
+    return response(200, "text/html", page)
+}
+
+fn send(client, reply) {
+    let reasons = {200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 500: "Internal Server Error"}
+    let reason = reasons[reply.status]
+    if (reply.mime.contains("\r") || reply.mime.contains("\n")) { throw "Invalid MIME type" }
+    let head = "HTTP/1.1 " + str(reply.status) + " " + reason + "\r\n"
+    head += "Content-Type: " + reply.mime + "; charset=utf-8\r\n"
+    head += "Content-Length: " + str(len(reply.body)) + "\r\n"
+    head += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    net.send_all(client, head + reply.body)
+}
+
+fn serve(port, handler, limit) {
+    assert(type(port) == "int" && port > 0 && port <= 65535, "Invalid port")
+    assert(type(limit) == "int" && limit > 0, "Expected positive request limit")
+    let server = net.listen("127.0.0.1", port)
+    print("Listening on http://127.0.0.1:" + str(port) + "  (Ctrl+C to stop)")
+    for (served = 0; served < limit; served += 1) {
+        let client = net.accept(server)
+        try {
+            net.timeout(client, 3000)
+            let req = request(client)
+            try {
+                let reply = handler(req)
+            } catch (err) {
+                print("Handler error:", err)
+                let reply = response(500, "text/plain", "Internal server error")
+            }
+            send(client, reply)
+        } catch (err) {
+            try { send(client, response(400, "text/plain", "Bad request")) } catch (closed) {}
+        }
+        net.close(client)
+    }
+    net.close(server)
+}
+
+fn router(routes: dict) {
+    fn dispatch(req) {
+        if (!routes.has(req.path)) { return response(404, "text/plain", "Not found") }
+        let handlers = routes[req.path]
+        if (!handlers.has(req.method)) { return response(405, "text/plain", "Method not allowed") }
+        return handlers[req.method](req)
+    }
+    return dispatch
+}
+
+return {"router": router, "serve": serve, "response": response, "json": json, "html": html}

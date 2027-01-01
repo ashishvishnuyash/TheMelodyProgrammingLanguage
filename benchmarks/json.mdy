@@ -1,0 +1,7 @@
+let json = import("json")
+let total = 0
+for (i = 0; i < 10000; i += 1) {
+    let row = json.parse("{\"values\":[1,2,3],\"ok\":true}")
+    total += len(json.stringify(row))
+}
+print(total)

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>System, CLI, Regex &amp; Crypto Modules — Melody Standard Library</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="stdlib/system-and-text.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / C Standard Library / System, CLI, Regex &amp; Crypto</div>
+      <h1>System, CLI, Regex &amp; Security Modules</h1>
+      <p class="lead">Pure-C modules for OS processes, paths, timing, environment configuration, logging, CLI parsing, regular expressions, cryptography, UUIDs, and URLs.</p>
+
+      <h2 id="mod-os">1. <code>os</code> — Operating System &amp; Processes</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>os.platform()</code></td><td>none</td><td><code>string</code></td><td><code>"windows"</code>, <code>"macos"</code>, <code>"linux"</code>, or <code>"unknown"</code>.</td></tr>
+            <tr><td><code>os.cwd()</code></td><td>none</td><td><code>string</code></td><td>Current working directory (4096-byte buffer).</td></tr>
+            <tr><td><code>os.chdir(path)</code></td><td><code>string</code></td><td><code>null</code></td><td>Changes current working directory.</td></tr>
+            <tr><td><code>os.env(name)</code></td><td><code>string</code></td><td><code>string</code> / <code>null</code></td><td>Reads process environment variable.</td></tr>
+            <tr><td><code>os.setenv(name, val)</code></td><td><code>string, string</code></td><td><code>null</code></td><td>Sets environment variable for current process.</td></tr>
+            <tr><td><code>os.mkdir(path)</code></td><td><code>string</code></td><td><code>null</code></td><td>Creates single directory level (mode <code>0755</code> on POSIX).</td></tr>
+            <tr><td><code>os.remove(path)</code></td><td><code>string</code></td><td><code>null</code></td><td>Deletes a file or empty directory via C <code>remove()</code>.</td></tr>
+            <tr><td><code>os.listdir(path)</code></td><td><code>string</code></td><td><code>list</code></td><td>Lists filenames in directory excluding <code>"."</code> and <code>".."</code>.</td></tr>
+            <tr><td><code>os.exec(cmd)</code></td><td><code>string</code></td><td><code>int</code></td><td>Executes command via shell <code>system()</code> and returns exit status.</td></tr>
+            <tr><td><code>os.capture(cmd)</code></td><td><code>string</code></td><td><code>string</code></td><td>Runs command via <code>popen()</code> and captures stdout string.</td></tr>
+            <tr><td><code>os.exit(code?)</code></td><td>0..1 <code>int</code></td><td>never</td><td>Terminates process immediately (default exit code <code>0</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-path">2. <code>path</code> — File Paths</h2>
+      <p>Recognizes both <code>/</code> and <code>\</code> as separators; <code>path.join</code> inserts <code>\</code> on Windows and <code>/</code> on POSIX.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>path.join(parts...)</code></td><td>1..&infin; <code>string</code></td><td><code>string</code></td><td>Joins path segments with platform separator.</td></tr>
+            <tr><td><code>path.basename(p)</code></td><td><code>string</code></td><td><code>string</code></td><td>Final path component (strips trailing separators).</td></tr>
+            <tr><td><code>path.dirname(p)</code></td><td><code>string</code></td><td><code>string</code></td><td>Parent directory, or <code>"."</code> if no separator precedes basename.</td></tr>
+            <tr><td><code>path.ext(p)</code></td><td><code>string</code></td><td><code>string</code></td><td>Last dot extension (e.g. <code>".gz"</code>), or <code>""</code>.</td></tr>
+            <tr><td><code>path.exists(p)</code></td><td><code>string</code></td><td><code>bool</code></td><td><code>true</code> if <code>stat(p)</code> succeeds.</td></tr>
+            <tr><td><code>path.isfile(p)</code></td><td><code>string</code></td><td><code>bool</code></td><td><code>true</code> if regular file.</td></tr>
+            <tr><td><code>path.isdir(p)</code></td><td><code>string</code></td><td><code>bool</code></td><td><code>true</code> if directory.</td></tr>
+            <tr><td><code>path.abs(p)</code></td><td><code>string</code></td><td><code>string</code></td><td>Uses <code>_fullpath</code> on Windows; <code>realpath</code> on POSIX (POSIX requires path to exist).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-time">3. <code>time</code> — Clocks &amp; Formatting</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>time.now()</code></td><td>none</td><td><code>float</code></td><td>Seconds since Unix epoch with sub-second precision.</td></tr>
+            <tr><td><code>time.millis()</code></td><td>none</td><td><code>int</code></td><td>Milliseconds since Unix epoch.</td></tr>
+            <tr><td><code>time.clock()</code></td><td>none</td><td><code>float</code></td><td>High-resolution monotonic clock in seconds (ideal for benchmarking).</td></tr>
+            <tr><td><code>time.sleep(secs)</code></td><td><code>int</code> / <code>float</code></td><td><code>null</code></td><td>Sleeps (ms resolution on Windows, <code>nanosleep</code> on POSIX).</td></tr>
+            <tr><td><code>time.format(ts, fmt)</code></td><td>number, <code>string</code></td><td><code>string</code></td><td>Formats local time via <code>strftime</code> (512-byte output buffer).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-env">4. <code>env</code> — Environment &amp; <code>.env</code> Files</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>env.load(path?)</code></td><td>0..1 <code>string</code></td><td><code>null</code></td><td>Reads <code>.env</code> (default) or specified path; strips <code>#</code> comments, outer <code>'...'</code>/<code>"..."</code> quotes; sets vars (4096-byte line limit).</td></tr>
+            <tr><td><code>env.get(name)</code></td><td><code>string</code></td><td><code>string</code> / <code>null</code></td><td>Reads environment variable.</td></tr>
+            <tr><td><code>env.set(name, val)</code></td><td><code>string, string</code></td><td><code>null</code></td><td>Sets environment variable.</td></tr>
+            <tr><td><code>env.all()</code></td><td>none</td><td><code>dict</code></td><td>Snapshot of all process environment variables.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-log">5. <code>log</code> — Structured Logging to <code>stderr</code></h2>
+      <p>Writes <code>[LEVEL] HH:MM:SS message</code> to <code>stderr</code> so program <code>stdout</code> stays clean. Default minimum level is <code>"debug"</code>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>log.debug(msg)</code>, <code>log.info(msg)</code>, <code>log.warn(msg)</code>, <code>log.error(msg)</code></td><td><code>string</code></td><td><code>null</code></td><td>Emits message if severity &ge; configured level.</td></tr>
+            <tr><td><code>log.level(lvl)</code></td><td><code>string</code></td><td><code>null</code></td><td>Accepts <code>"debug"</code>, <code>"info"</code>, <code>"warn"</code>, <code>"error"</code>, or <code>"off"</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-cli">6. <code>cli</code> — Argument Parsing &amp; Subcommands</h2>
+      <p>Supports up to 64 registered options/flags and 32 subcommands per interpreter thread. Automatically skips the <code>melody</code> binary, <code>"run"</code>, and the <code>.mdy</code> script filename prefix.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>cli.args()</code></td><td>none</td><td><code>list</code></td><td>Raw <code>argv</code> list of strings.</td></tr>
+            <tr><td><code>cli.option(name, desc, default?)</code></td><td>2..3</td><td><code>null</code></td><td>Registers named value option (e.g. <code>"--port"</code>). Default defaults to <code>null</code>.</td></tr>
+            <tr><td><code>cli.flag(name, desc)</code></td><td><code>string, string</code></td><td><code>null</code></td><td>Registers boolean flag defaulting to <code>false</code>.</td></tr>
+            <tr><td><code>cli.parse()</code></td><td>none</td><td><code>dict</code></td><td>Keys strip leading dashes (<code>"--port"</code> &rarr; <code>"port"</code>). Pure integer option strings convert to <code>int</code> automatically. Extra positional args populate <code>result["_positional"]</code>.</td></tr>
+            <tr><td><code>cli.command(name, desc, fn)</code></td><td><code>string, string, fn</code></td><td><code>null</code></td><td>Registers zero-arg subcommand handler.</td></tr>
+            <tr><td><code>cli.run()</code></td><td>none</td><td><code>Value</code></td><td>Dispatches first positional subcommand, or prints generated <code>Usage:</code> help if none given.</td></tr>
+            <tr><td><code>cli.reset()</code></td><td>none</td><td><code>null</code></td><td>Clears registered options and commands.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-regex">7. <code>regex</code> — Bundled Regular Expressions</h2>
+      <p>Custom pure-C backtracking regex engine (cross-platform, zero external dependency). Supports <code>.</code> (except <code>\n</code>), <code>^</code> (start anchor when at pattern index 0), <code>$</code> (end of string), <code>*</code>, <code>+</code>, <code>?</code>, character classes <code>[abc]</code> / <code>[a-z]</code> / <code>[^abc]</code> (max 62 expanded chars per class), and escapes <code>\d</code>, <code>\D</code>, <code>\w</code>, <code>\W</code>, <code>\s</code>, <code>\S</code>. Patterns hold up to 256 nodes; grouping <code>(...)</code>, alternation <code>|</code>, and <code>{m,n}</code> are not supported.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>regex.match(pat, text)</code></td><td><code>string, string</code></td><td><code>bool</code></td><td><code>true</code> only if <code>pat</code> matches the entire <code>text</code>.</td></tr>
+            <tr><td><code>regex.search(pat, text)</code></td><td><code>string, string</code></td><td><code>dict</code> / <code>null</code></td><td>Returns <code>{"match": str, "start": int, "end": int}</code> or <code>null</code>.</td></tr>
+            <tr><td><code>regex.findall(pat, text)</code></td><td><code>string, string</code></td><td><code>list</code></td><td>All non-overlapping matching substrings.</td></tr>
+            <tr><td><code>regex.replace(pat, text, repl)</code></td><td>3 <code>string</code>s</td><td><code>string</code></td><td>Replaces all matches literally with <code>repl</code>.</td></tr>
+            <tr><td><code>regex.split(pat, text)</code></td><td><code>string, string</code></td><td><code>list</code></td><td>Splits <code>text</code> around pattern matches.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-crypto">8. <code>crypto</code>, <code>uuid</code> &amp; <code>url</code></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>crypto.md5(s)</code></td><td><code>string</code></td><td><code>string</code></td><td>32-char lowercase hex MD5 (RFC 1321).</td></tr>
+            <tr><td><code>crypto.sha256(s)</code></td><td><code>string</code></td><td><code>string</code></td><td>64-char lowercase hex SHA-256.</td></tr>
+            <tr><td><code>crypto.sha512(s)</code></td><td><code>string</code></td><td><code>string</code></td><td>128-char lowercase hex SHA-512.</td></tr>
+            <tr><td><code>crypto.hmac_sha256(key, msg)</code></td><td><code>string, string</code></td><td><code>string</code></td><td>64-char lowercase hex HMAC-SHA256.</td></tr>
+            <tr><td><code>crypto.base64_encode(s)</code></td><td><code>string</code></td><td><code>string</code></td><td>Base64 string with <code>=</code> padding.</td></tr>
+            <tr><td><code>crypto.base64_decode(s)</code></td><td><code>string</code></td><td><code>string</code></td><td>Decoded string (returns <code>""</code> if length not divisible by 4).</td></tr>
+            <tr><td><code>uuid.v4()</code></td><td>none</td><td><code>string</code></td><td>36-char UUID v4 (uses C <code>rand()</code>; not cryptographic entropy).</td></tr>
+            <tr><td><code>url.parse(u)</code></td><td><code>string</code></td><td><code>dict</code></td><td>Keys: <code>scheme</code>, <code>host</code>, <code>port</code> (int/null), <code>path</code> (defaults <code>"/"</code>), <code>query</code>, <code>fragment</code>.</td></tr>
+            <tr><td><code>url.build(parts)</code></td><td><code>dict</code></td><td><code>string</code></td><td>Assembles URL from dict components (2048-byte buffer).</td></tr>
+            <tr><td><code>url.encode(s)</code> / <code>url.decode(s)</code></td><td><code>string</code></td><td><code>string</code></td><td>Percent-encodes (RFC 3986 unreserved kept) / decodes (<code>+</code> &rarr; space).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

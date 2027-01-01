@@ -1,0 +1,23 @@
+# Learn which tool to call from labelled requests, entirely offline.
+let ml = import("ml")
+let text = ml.text
+let agent = import("agent")
+let metrics = import("../draft/metrics.mdy")
+let prompts = ["count words", "how many words", "word count", "total words",
+               "reading time", "how many seconds", "time to read", "total seconds"]
+let vocab = text.vocabulary(prompts)
+let model = ml.fit("logistic", text.counts(vocab, prompts), [0,0,0,0,1,1,1,1], {"epochs":80})
+let draft = "One two three four five"
+fn count(input) { return str(metrics.measure(input.draft).words) + " words" }
+fn duration(input) { return str(metrics.measure(input.draft).seconds) + " seconds" }
+fn plan(goal, names, history) {
+    if (len(history) > 0) { return {"answer": history[0].result} }
+    let label = ml.predict(model, text.counts(vocab, [goal]))[0]
+    let tools = ["count", "duration"]
+    return {"tool": tools[label], "input": {"draft": draft}}
+}
+let tools = {"count": count, "duration": duration}
+let a = agent.run(plan, tools, "Please count the words!")
+let b = agent.run(plan, tools, "Reading time in seconds?")
+print(a, b)
+assert(a == "5 words" && b == "2 seconds")

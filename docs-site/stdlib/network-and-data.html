@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Networking, HTTP, SQLite &amp; UI — Melody Standard Library</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="stdlib/network-and-data.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / C Standard Library / Networking, HTTP, SQLite &amp; UI</div>
+      <h1>Networking, HTTP, SQLite &amp; Desktop UI</h1>
+      <p class="lead">Raw IPv4 TCP sockets (<code>net</code>), HTTP/HTTPS &amp; WebSocket client (<code>http</code>), embedded SQLite 3 (<code>sqlite</code>), and cross-platform native desktop windows (<code>ui</code>).</p>
+
+      <h2 id="mod-net">1. <code>net</code> — IPv4 TCP Sockets</h2>
+      <p>Socket handles returned by <code>net</code> are integer OS descriptors (remember to call <code>net.close(sock)</code> when done).</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>net.connect(host, port)</code></td><td><code>string, int</code></td><td><code>int</code></td><td>Connects IPv4 TCP client socket.</td></tr>
+            <tr><td><code>net.listen(host, port)</code></td><td><code>string, int</code></td><td><code>int</code></td><td>Binds and listens (<code>SO_REUSEADDR=1</code>, backlog <code>5</code>).</td></tr>
+            <tr><td><code>net.accept(server)</code></td><td><code>int</code></td><td><code>int</code></td><td>Blocks until client connects; returns client socket id.</td></tr>
+            <tr><td><code>net.send(sock, data)</code></td><td><code>int, string</code></td><td><code>int</code></td><td>Single OS <code>send()</code>; may send fewer bytes than <code>len(data)</code>.</td></tr>
+            <tr><td><code>net.send_all(sock, data)</code></td><td><code>int, string|bytes</code></td><td><code>int</code></td><td>Loops in 64 KiB chunks until entire payload is written.</td></tr>
+            <tr><td><code>net.recv(sock, max_bytes)</code></td><td><code>int, int</code></td><td><code>string</code></td><td>Receives up to <code>max_bytes</code> (<code>1..1048576</code>). Returns <code>""</code> on peer close.</td></tr>
+            <tr><td><code>net.recv_bytes(sock, max_bytes)</code></td><td><code>int, int</code></td><td><code>bytes</code></td><td>Binary variant returning <code>VAL_BYTES</code> (<code>1..1048576</code>).</td></tr>
+            <tr><td><code>net.timeout(sock, ms)</code></td><td><code>int, int</code></td><td><code>null</code></td><td>Sets <code>SO_RCVTIMEO</code> and <code>SO_SNDTIMEO</code> (<code>1..3600000</code> ms).</td></tr>
+            <tr><td><code>net.close(sock)</code></td><td><code>int</code></td><td><code>null</code></td><td>Closes socket descriptor.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-http">2. <code>http</code> — HTTP, HTTPS, Async Streaming &amp; WebSockets</h2>
+      <p>Melody compiles <code>http</code> in two modes depending on <code>MELODY_CURL</code>:</p>
+      <ul>
+        <li><strong>Plain TCP build (default):</strong> Supports <code>http.get(url)</code>, <code>http.post(url, body, ct?)</code>, <code>http.put(url, body, ct?)</code>, and <code>http.delete(url)</code> over plain <code>http://</code> only. Returns <code>{"status": int, "headers": dict, "body": string}</code> (supports chunked responses).</li>
+        <li><strong>libcurl build (<code>CURL=1</code> / <code>tools/setup-curl.ps1</code>):</strong> Adds verified <code>https://</code> (using native OS CA store on Windows), connection reuse pool (max <strong>8</strong> concurrent tasks), <strong>16 MiB</strong> request/response body cap, binary <code>bytes</code> bodies &amp; responses (response dict adds <code>"bytes": bytes</code>), async line streaming, and WebSockets (libcurl &ge; 7.86.0).</li>
+      </ul>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Availability &amp; Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>http.get(url)</code> / <code>http.delete(url)</code></td><td><code>string</code></td><td><code>dict</code></td><td>All builds (30 s timeout in curl builds).</td></tr>
+            <tr><td><code>http.post(url, body, ct?)</code> / <code>http.put(url, body, ct?)</code></td><td>2..3 args</td><td><code>dict</code></td><td>All builds. Default content type: <code>application/x-www-form-urlencoded</code> (<code>post</code>) or <code>application/json</code> (<code>put</code>). Curl builds also accept <code>bytes</code> bodies.</td></tr>
+            <tr><td><code>http.start(method, url, body?, timeout_ms?, ct?)</code></td><td>2..5 args</td><td><code>http_task</code></td><td><strong>Curl build</strong> (alias: global <code>async()</code>). <code>method</code> in <code>GET/POST/PUT/DELETE</code>, <code>timeout_ms</code> in <code>1..600000</code> (default <code>30000</code>).</td></tr>
+            <tr><td><code>http.await(task)</code></td><td><code>http_task</code></td><td><code>dict</code></td><td><strong>Curl build</strong> (alias: global <code>await()</code>). Returns <code>{status, headers, body, bytes}</code>.</td></tr>
+            <tr><td><code>http.ready(task)</code></td><td><code>http_task</code></td><td><code>bool</code></td><td><strong>Curl build</strong>. Non-blocking completion check.</td></tr>
+            <tr><td><code>http.cancel(task)</code></td><td><code>http_task</code></td><td><code>null</code></td><td><strong>Curl build</strong>. Cancels transfer atomically.</td></tr>
+            <tr><td><code>http.next_line(task)</code></td><td><code>http_task</code></td><td><code>string</code> / <code>null</code></td><td><strong>Curl build</strong>. Blocks until next <code>\n</code>-delimited line (strips <code>\r</code>) or returns <code>null</code> at EOF.</td></tr>
+            <tr><td><code>http.ws_open(url)</code></td><td><code>string</code></td><td><code>websocket</code></td><td><strong>Curl &ge; 7.86.0</strong>. Connects <code>ws://</code> or verified <code>wss://</code> (5 s timeout).</td></tr>
+            <tr><td><code>http.ws_send(ws, text)</code></td><td><code>websocket, string</code></td><td><code>null</code></td><td><strong>Curl &ge; 7.86.0</strong>. Sends text frame up to <code>65535</code> bytes (5 s wait timeout).</td></tr>
+            <tr><td><code>http.ws_read(ws)</code></td><td><code>websocket</code></td><td><code>string</code> / <code>null</code></td><td><strong>Curl &ge; 7.86.0</strong>. Reads text frame up to <code>65535</code> bytes (5 s inactivity timeout); returns <code>null</code> on close.</td></tr>
+            <tr><td><code>http.ws_close(ws)</code></td><td><code>websocket</code></td><td><code>null</code></td><td><strong>Curl &ge; 7.86.0</strong>. Sends close frame and frees handle.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-sqlite">3. <code>sqlite</code> — Embedded SQLite 3 Database</h2>
+      <p>
+        SQLite 3 is compiled directly into Melody (single-threaded build with extension loading disabled). Parameters passed in the optional list bind safely via <code>sqlite3_bind_*</code> supporting <code>null</code>, <code>bool</code>, <code>int</code>, <code>float</code>, <code>string</code>, and <code>bytes</code> (SQLite <code>BLOB</code>).
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>sqlite.open(path)</code></td><td><code>string</code></td><td><code>database</code> handle</td><td>Use <code>":memory:"</code> or a filesystem path. Auto-closed on GC sweep.</td></tr>
+            <tr><td><code>sqlite.exec(db, sql, params?)</code></td><td>2..3 args</td><td><code>null</code></td><td>Executes SQL. 2-arg form uses <code>sqlite3_exec</code> (multi-statement OK); 3-arg form binds positional <code>?</code> params.</td></tr>
+            <tr><td><code>sqlite.query(db, sql, params?)</code></td><td>2..3 args</td><td><code>list</code> of <code>dict</code></td><td>Maps columns to <code>int</code>, <code>float</code>, <code>string</code>, <code>bytes</code>, or <code>null</code>.</td></tr>
+            <tr><td><code>sqlite.close(db)</code></td><td><code>database</code> handle</td><td><code>null</code></td><td>Closes database immediately.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code class="language-melody">let db = import("sqlite")
+let conn = db.open(":memory:")
+db.exec(conn, "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT, raw BLOB)")
+db.exec(conn, "INSERT INTO items(name, raw) VALUES (?, ?)", ["alpha", bytes([1, 2, 255])])
+let rows = db.query(conn, "SELECT * FROM items WHERE id = ?", [1])
+print(rows[0].name, rows[0].raw[2])   # alpha 255
+db.close(conn)</code></pre>
+
+      <h2 id="mod-ui">4. <code>ui</code> — Native Desktop GUI (Win32 &amp; GTK 3)</h2>
+      <p>
+        Available out of the box on Windows (Win32 + MSAA accessibility) and on Linux when compiled with <code>make GTK=1</code> (GTK 3 + ATK accessibility). Supports one vertical-layout window at a time; no Melody callbacks run inside OS callbacks, keeping error handling safe.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>ui.window(title, visible?)</code></td><td>1..2 args</td><td><code>null</code></td><td>Opens window (optional bool <code>visible</code>, default <code>true</code>).</td></tr>
+            <tr><td><code>ui.spacing(pixels)</code></td><td><code>int</code> (<code>0..200</code>)</td><td><code>null</code></td><td>Sets vertical spacing between controls (default <code>12</code>).</td></tr>
+            <tr><td><code>ui.label(text)</code></td><td><code>string</code></td><td><code>int</code> (id)</td><td>Adds static text label.</td></tr>
+            <tr><td><code>ui.input(initial)</code></td><td><code>string</code></td><td><code>int</code> (id)</td><td>Adds multiline editable text box.</td></tr>
+            <tr><td><code>ui.checkbox(label)</code></td><td><code>string</code></td><td><code>int</code> (id)</td><td>Adds checkbox control.</td></tr>
+            <tr><td><code>ui.button(label)</code></td><td><code>string</code></td><td><code>int</code> (id)</td><td>Adds push button control.</td></tr>
+            <tr><td><code>ui.accessible(id, name)</code></td><td><code>int, string</code></td><td><code>null</code></td><td>Sets screen-reader / UIA accessible name on control.</td></tr>
+            <tr><td><code>ui.read(id)</code></td><td><code>int</code></td><td><code>string</code></td><td>Reads current text or label of control.</td></tr>
+            <tr><td><code>ui.set(id, text)</code></td><td><code>int, string</code></td><td><code>null</code></td><td>Updates text or label of control.</td></tr>
+            <tr><td><code>ui.checked(id)</code></td><td><code>int</code></td><td><code>bool</code></td><td>Returns checked state of a checkbox control.</td></tr>
+            <tr><td><code>ui.tick(ms)</code></td><td><code>int</code> (<code>0..60000</code>)</td><td><code>null</code></td><td>Schedules timer firing event <code>0</code> every <code>ms</code>; pass <code>0</code> to stop timer.</td></tr>
+            <tr><td><code>ui.next()</code></td><td>none</td><td><code>int</code> / <code>null</code></td><td>Blocks until button/checkbox click (returns control id), timer tick (returns <code>0</code>), or window close (returns <code>null</code>).</td></tr>
+            <tr><td><code>ui.close()</code></td><td>none</td><td><code>null</code></td><td>Closes window if open.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

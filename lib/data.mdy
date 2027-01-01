@@ -1,0 +1,27 @@
+# Basic statistics on numeric lists. Variance is population variance.
+fn summary(values: list): dict {
+    let n = 0
+    let mean = 0.0
+    let m2 = 0.0
+    assert(len(values) > 0, "summary needs a nonempty list")
+    let low = values[0]
+    let high = low
+    for (value in values) {
+        assert(type(value) == "int" || type(value) == "float", "Expected numeric observations")
+        n += 1
+        let delta = value - mean
+        mean += delta / n
+        m2 += delta * (value - mean)
+        if (value < low) { low = value }
+        if (value > high) { high = value }
+    }
+    return {"count": n, "mean": mean, "variance": m2 / n, "min": low, "max": high}
+}
+
+fn column(rows: list, key): list {
+    let result = []
+    for (row in rows) { result.append(row[key]) }
+    return result
+}
+
+return {"summary": summary, "column": column}

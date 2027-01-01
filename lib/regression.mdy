@@ -1,0 +1,29 @@
+# Ordinary least squares for one numeric input. No external dependencies.
+let data = import("./data.mdy")
+let json = import("json")
+let file = import("file")
+
+fn fit(x: list, y: list): dict {
+    assert(len(x) == len(y) && len(x) >= 2, "Expected matching lists of two or more observations")
+    let xs = data.summary(x)
+    let ys = data.summary(y)
+    assert(xs.variance > 0, "Input has zero variance")
+    let covariance = 0.0
+    for (i = 0; i < len(x); i += 1) {
+        covariance += (x[i] - xs.mean) * (y[i] - ys.mean)
+    }
+    let slope = covariance / (xs.variance * xs.count)
+    return {"version": 1, "slope": slope, "intercept": ys.mean - slope * xs.mean}
+}
+
+fn predict(model: dict, x: list): list {
+    assert(model.version == 1, "Unknown model format")
+    let result = []
+    for (v in x) { result.append(v * model.slope + model.intercept) }
+    return result
+}
+
+fn save(model: dict, path: string) { file.write(path, json.stringify(model)) }
+fn load(path: string): dict { return json.parse(file.read(path)) }
+
+return {"fit": fit, "predict": predict, "save": save, "load": load}

@@ -1,0 +1,26 @@
+fn test_database() {
+    let orm=import("orm")
+    let db=import("sqlite")
+    let conn=db.open(":memory:")
+    let model=orm.model(conn,"sample",{"name":"TEXT"})
+    let id=model.insert({"name":"Melody's test"})
+    assert(model.find(id).name == "Melody's test")
+    model.update(id,{"name":"updated"})
+    assert(model.all()[0].name == "updated")
+    model.remove(id)
+    assert(model.find(id)==null)
+    db.close(conn)
+}
+fn test_frame() {
+    let frame=import("frame")
+    let a=frame.from_rows([{"id":1,"area":"a","v":3},{"id":2,"area":"a","v":7}])
+    let b=frame.from_rows([{"id":2,"label":"joined"}])
+    assert(a.join(b,"id").rows[0].label=="joined")
+    assert(a.summarize("area","v").rows[0].mean==5)
+    assert(frame.correlation([1,2,3],[2,4,6]) > 0.9999)
+}
+fn test_render() {
+    let site=import("site")
+    assert(site.render(site.element("p",["a<b & c"]))=="<p>a&lt;b &amp; c</p>")
+    assert(site.render(site.bars(["A"],[5])).contains("100%"))
+}

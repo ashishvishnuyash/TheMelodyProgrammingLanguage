@@ -18,52 +18,76 @@ static void module_add_fn(Value* mod, const char* name, BuiltinFn fn, int min, i
 
 /* ========== Functions ========== */
 
-/* sqlite.open(path) -> db handle (int) */
-static Value* builtin_sqlite_open(Value** args, int argc) {
-    if (args[0]->type != VAL_STRING)
-        runtime_error(0, "sqlite.open(): argument must be a string");
-
-    sqlite3* db = NULL;
-    int rc = sqlite3_open(args[0]->as.string, &db);
-    if (rc != SQLITE_OK) {
-        const char* err = sqlite3_errmsg(db);
-        sqlite3_close(db);
-        runtime_error(0, "sqlite.open(): %s", err);
-    }
-    return value_new_int((long long)(uintptr_t)db);
+static void drop_database(void* db) { sqlite3_close_v2(db); }
+static sqlite3* database(Value* v) {
+    if (v->type!=VAL_HANDLE || v->as.handle.drop!=drop_database || !v->as.handle.ptr)
+        runtime_error(0,"Expected an open SQLite database");
+    return v->as.handle.ptr;
 }
 
-/* sqlite.exec(db, sql) -> null */
-static Value* builtin_sqlite_exec(Value** args, int argc) {
-    if (args[0]->type != VAL_INT)
-        runtime_error(0, "sqlite.exec(): first argument must be a db handle (int)");
-    if (args[1]->type != VAL_STRING)
-        runtime_error(0, "sqlite.exec(): second argument must be a string");
+static Value* builtin_sqlite_open(Value** args, int argc) {
+    if (args[0]->type != VAL_STRING) runtime_error(0,"Expected a database path");
+    sqlite3* db = NULL;
+    if (sqlite3_open(args[0]->as.string,&db)!=SQLITE_OK) {
+        char msg[256];
+        snprintf(msg,sizeof msg,"%s",sqlite3_errmsg(db));
+        sqlite3_close(db);
+        runtime_error(0,"sqlite.open: %s",msg);
+    }
+    return value_handle("database",db,drop_database);
+}
 
-    sqlite3* db = (sqlite3*)(uintptr_t)args[0]->as.integer;
-    char* err_msg = NULL;
-    int rc = sqlite3_exec(db, args[1]->as.string, NULL, NULL, &err_msg);
-    if (rc != SQLITE_OK) {
-        char* msg = melody_strdup(err_msg);
-        sqlite3_free(err_msg);
-        runtime_error(0, "sqlite.exec(): %s", msg);
+static sqlite3_stmt* prepare(Value** args,int argc) {
+    sqlite3* db = database(args[0]);
+    if (args[1]->type != VAL_STRING || (argc==3 && args[2]->type!=VAL_LIST))
+        runtime_error(0,"Expected SQL text and optional parameter list");
+    sqlite3_stmt* st = NULL;
+    if (sqlite3_prepare_v2(db,args[1]->as.string,-1,&st,NULL)!=SQLITE_OK || !st)
+        runtime_error(0,"sqlite: %s",sqlite3_errmsg(db));
+    int count = argc==3 ? args[2]->as.list.count : 0;
+    if (count != sqlite3_bind_parameter_count(st)) {
+        sqlite3_finalize(st);
+        runtime_error(0,"Wrong number of SQL parameters");
+    }
+    for (int i=0;i<count;i++) {
+        Value* v = args[2]->as.list.items[i];
+        int rc = SQLITE_MISMATCH;
+        switch(v->type) {
+            case VAL_NULL: rc=sqlite3_bind_null(st,i+1); break;
+            case VAL_BOOL: rc=sqlite3_bind_int(st,i+1,v->as.boolean); break;
+            case VAL_INT: rc=sqlite3_bind_int64(st,i+1,v->as.integer); break;
+            case VAL_FLOAT: rc=sqlite3_bind_double(st,i+1,v->as.floating); break;
+            case VAL_STRING: rc=sqlite3_bind_text(st,i+1,v->as.string,-1,SQLITE_TRANSIENT); break;
+            case VAL_BYTES: rc=sqlite3_bind_blob64(st,i+1,v->as.bytes.data,v->as.bytes.len,SQLITE_TRANSIENT); break;
+            default: break;
+        }
+        if (rc!=SQLITE_OK) {
+            sqlite3_finalize(st);
+            runtime_error(0,"Invalid SQL parameter at index %d",i);
+        }
+    }
+    return st;
+}
+
+static Value* builtin_sqlite_exec(Value** args,int argc) {
+    sqlite3* db = database(args[0]);
+    if (argc==2 && args[1]->type==VAL_STRING) {
+        if (sqlite3_exec(db,args[1]->as.string,NULL,NULL,NULL)!=SQLITE_OK)
+            runtime_error(0,"sqlite.exec: %s",sqlite3_errmsg(db));
+    } else {
+        sqlite3_stmt* st=prepare(args,argc);
+        int rc=sqlite3_step(st);
+        sqlite3_finalize(st);
+        if (rc!=SQLITE_DONE) runtime_error(0,"sqlite.exec: %s",sqlite3_errmsg(db));
     }
     return value_new_null();
 }
 
 /* sqlite.query(db, sql) -> list of dicts */
 static Value* builtin_sqlite_query(Value** args, int argc) {
-    if (args[0]->type != VAL_INT)
-        runtime_error(0, "sqlite.query(): first argument must be a db handle (int)");
-    if (args[1]->type != VAL_STRING)
-        runtime_error(0, "sqlite.query(): second argument must be a string");
-
-    sqlite3* db = (sqlite3*)(uintptr_t)args[0]->as.integer;
-    sqlite3_stmt* stmt = NULL;
-    int rc = sqlite3_prepare_v2(db, args[1]->as.string, -1, &stmt, NULL);
-    if (rc != SQLITE_OK)
-        runtime_error(0, "sqlite.query(): %s", sqlite3_errmsg(db));
-
+    sqlite3* db = database(args[0]);
+    sqlite3_stmt* stmt = prepare(args,argc);
+    int rc;
     Value* result = value_new_list();
     int col_count = sqlite3_column_count(stmt);
 
@@ -82,6 +106,9 @@ static Value* builtin_sqlite_query(Value** args, int argc) {
                 case SQLITE_TEXT:
                     val = value_new_string((const char*)sqlite3_column_text(stmt, i));
                     break;
+                case SQLITE_BLOB:
+                    val = value_bytes(sqlite3_column_blob(stmt,i),sqlite3_column_bytes(stmt,i));
+                    break;
                 case SQLITE_NULL:
                 default:
                     val = value_new_null();
@@ -93,31 +120,29 @@ static Value* builtin_sqlite_query(Value** args, int argc) {
     }
 
     sqlite3_finalize(stmt);
+    if (rc!=SQLITE_DONE) runtime_error(0,"sqlite.query: %s",sqlite3_errmsg(db));
     return result;
 }
 
 /* sqlite.close(db) -> null */
 static Value* builtin_sqlite_close(Value** args, int argc) {
-    if (args[0]->type != VAL_INT)
-        runtime_error(0, "sqlite.close(): argument must be a db handle (int)");
-
-    sqlite3* db = (sqlite3*)(uintptr_t)args[0]->as.integer;
-    sqlite3_close(db);
+    drop_database(database(args[0]));
+    args[0]->as.handle.ptr = NULL;
     return value_new_null();
 }
 
 /* ========== Module Creation ========== */
 
 Value* create_sqlite_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
 
     Value* mod = value_new_dict();
     module_add_fn(mod, "open",  builtin_sqlite_open,  1, 1);
-    module_add_fn(mod, "exec",  builtin_sqlite_exec,  2, 2);
-    module_add_fn(mod, "query", builtin_sqlite_query,  2, 2);
+    module_add_fn(mod, "exec",  builtin_sqlite_exec,  2, 3);
+    module_add_fn(mod, "query", builtin_sqlite_query,  2, 3);
     module_add_fn(mod, "close", builtin_sqlite_close,  1, 1);
 
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

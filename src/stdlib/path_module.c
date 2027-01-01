@@ -179,7 +179,7 @@ static Value* builtin_path_abs(Value** args, int argc) {
 /* ========== Module Creation ========== */
 
 Value* create_path_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
 
     Value* mod = value_new_dict();
@@ -192,6 +192,6 @@ Value* create_path_module(void) {
     module_add_fn(mod, "isdir",    builtin_path_isdir,    1, 1);
     module_add_fn(mod, "abs",      builtin_path_abs,      1, 1);
 
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

@@ -40,7 +40,8 @@ static int collect_test_files(const char* dir_path, char files[][512], int count
         if (entry->d_name[0] == '.') continue;
 
         char full_path[512];
-        snprintf(full_path, sizeof(full_path), "%s%c%s", dir_path, PATH_SEP, entry->d_name);
+        int n = snprintf(full_path, sizeof(full_path), "%s%c%s", dir_path, PATH_SEP, entry->d_name);
+        if (n < 0 || (size_t)n >= sizeof(full_path)) continue;
 
         struct stat st;
         if (stat(full_path, &st) != 0) continue;
@@ -48,8 +49,7 @@ static int collect_test_files(const char* dir_path, char files[][512], int count
         if (st.st_mode & S_IFDIR) {
             count = collect_test_files(full_path, files, count);
         } else if (is_test_filename(entry->d_name)) {
-            strncpy(files[count], full_path, 511);
-            files[count][511] = '\0';
+            memcpy(files[count], full_path, (size_t)n + 1);
             count++;
         }
     }
@@ -86,7 +86,7 @@ static int run_test_file(const char* path, int* total, int* passed) {
     Lexer* lex = lexer_new(source);
     Token* tokens = lexer_tokenize(lex);
     int token_count = lexer_token_count(lex);
-    ASTNode* program = parse(tokens, token_count);
+    ASTNode* program = parse_file(tokens, token_count, path);
 
     Interpreter* interp = interp_new();
     interp_eval(interp, program);
@@ -104,6 +104,7 @@ static int run_test_file(const char* path, int* total, int* passed) {
         (*total)++;
 
         /* Run with try/catch via setjmp */
+        size_t roots = heap_frame();
         TryFrame frame;
         frame.prev = interp->try_stack;
         interp->try_stack = &frame;
@@ -118,6 +119,9 @@ static int run_test_file(const char* path, int* total, int* passed) {
             (*passed)++;
         } else {
             interp->try_stack = frame.prev;
+            interp->env = interp->global_env;
+            interp->active = NULL;
+            interp->import_depth = 0;
             printf("  %s ", test_name);
             int dots = 30 - (int)strlen(test_name);
             for (int d = 0; d < dots; d++) putchar('.');
@@ -128,13 +132,14 @@ static int run_test_file(const char* path, int* total, int* passed) {
             interp->thrown_value = NULL;
             interp->signal = SIG_NONE;
         }
+        heap_restore(roots);
     }
 
     /* Now safe to free everything */
+    interp_free(interp);
     ast_free(program);
     lexer_free(lex);
     free(source);
-    interp_free(interp);
     return 0;
 }
 

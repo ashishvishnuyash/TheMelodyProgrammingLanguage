@@ -54,7 +54,7 @@ static Value* builtin_log_level(Value** args, int argc) {
 }
 
 Value* create_log_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "debug", builtin_log_debug, 1, 1);
@@ -62,6 +62,6 @@ Value* create_log_module(void) {
     module_add_fn(mod, "warn",  builtin_log_warn,  1, 1);
     module_add_fn(mod, "error", builtin_log_error, 1, 1);
     module_add_fn(mod, "level", builtin_log_level, 1, 1);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

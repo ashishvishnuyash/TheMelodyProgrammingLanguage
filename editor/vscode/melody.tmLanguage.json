@@ -1,0 +1,45 @@
+{
+  "scopeName": "source.melody",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.melody",
+      "match": "#.*$"
+    },
+    {
+      "name": "comment.block.melody",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
+      "name": "string.quoted.double.melody",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.melody",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "keyword.control.melody",
+      "match": "\\b(enum|interface|match|case|fn|class|let|if|elif|else|for|in|while|return|break|continue|try|catch|throw|import)\\b"
+    },
+    {
+      "name": "constant.language.melody",
+      "match": "\\b(true|false|null)\\b"
+    },
+    {
+      "name": "constant.numeric.melody",
+      "match": "\\b\\d+(?:\\.\\d+)?\\b"
+    },
+    {
+      "name": "storage.type.melody",
+      "match": "\\b(int|float|string|bool|list|dict)\\b"
+    },
+    {
+      "name": "entity.name.function.melody",
+      "match": "\\b\\w+(?=\\s*\\()"
+    }
+  ]
+}

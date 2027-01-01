@@ -1,0 +1,51 @@
+fn test_collect() {
+    fn cycle() {
+        let recursive = []
+        recursive.append(recursive)
+        fn capture() { return recursive }
+        try { throw "done" } catch (err) { return 7 }
+    }
+    let before = collect()
+    for (rounds = 0; rounds < 5000; rounds += 1) { assert(cycle() == 7) }
+    assert(collect() < before + 20)
+}
+fn test_repeated_import() {
+    let before = collect()
+    for (rounds = 0; rounds < 1000; rounds += 1) {
+        let c = import("tests/fixtures/counter.mdy")
+        assert(c.next() == 1)
+    }
+    assert(c.next() == 2)
+    assert(collect() < before + 100)
+}
+fn test_types() {
+    fn twice(x: int): int { return x * 2 }
+    let x: int = twice(3)
+    assert(x == 6)
+    try { x = "wrong" } catch (err) { assert(x == 6) }
+    try { twice(1.5) } catch (err) { return true }
+    assert(false)
+}
+fn test_cycles() {
+    try { import("tests/fixtures/cycle.mdy") } catch (err) {
+        assert(err.contains("Import cycle"))
+        return true
+    }
+    assert(false)
+}
+
+fn test_recursive_data() {
+    let a=[]
+    let b=[]
+    a.append(a)
+    b.append(b)
+    assert(a==b && str(a)=="[<cycle>]")
+    let json=import("json")
+    try { json.stringify(a) } catch (err) { return true }
+    assert(false)
+}
+fn test_wide_index() {
+    let data=[1]
+    try { data[4294967296]=123 } catch (err) { assert(data[0]==1) return true }
+    assert(false)
+}

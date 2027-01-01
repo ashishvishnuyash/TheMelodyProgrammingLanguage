@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tour of Melody — Melody Documentation</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="tutorials/tour-of-melody.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Tutorials / Tour of Melody</div>
+      <h1>Tour of Melody</h1>
+      <p class="lead">Learn Melody's syntax, dynamic and annotated variables, collections, functions, closures, classes, error handling, and pattern matching in one cohesive walkthrough.</p>
+
+      <h2 id="basics">1. Comments, Semicolons &amp; Variables</h2>
+      <p>
+        Melody uses <code>#</code> for single-line comments and <code>/* ... */</code> for block comments. Statements end at newlines or optional semicolons (C-style <code>for</code> headers require semicolons).
+      </p>
+      <p>
+        Use <code>let</code> to create a binding in the current function or module scope (optionally with a runtime-checked type annotation). Assigning without <code>let</code> updates the nearest enclosing variable of that name, or creates a new one in the current scope if none exists.
+      </p>
+      <pre><code class="language-melody"># Line comment
+/* Multi-line
+   block comment */
+
+let name = "Melody"       # string
+let version: int = 1      # runtime-checked int annotation
+let pi: float = 3.14159   # 64-bit IEEE float
+let active = true         # bool (true / false)
+let nothing = null        # null
+
+print(type(name), type(version), type(pi), type(active), type(nothing))</code></pre>
+
+      <h2 id="numbers-and-strings">2. Numbers &amp; Strings</h2>
+      <p>
+        Integers are 64-bit signed values and floats are 64-bit doubles (including scientific notation like <code>2.5e-3</code>).
+        When both operands are integers, <code>/</code> and <code>//</code> both perform integer division truncating toward zero (<code>-7 / 3 == -2</code>). When either operand is a float, <code>/</code> produces a float and <code>//</code> rounds down with <code>floor(a / b)</code>.
+      </p>
+      <pre><code class="language-melody">let a = 10
+let b = 3
+print(a + b, a - b, a * b, a ** 2)   # 13 7 30 100
+print(a / b, a // b, a % b)          # 3 3 1
+print(10.0 / 3, 10.0 // 3)           # 3.33333 3
+
+# Strings support concatenation (+ auto-converts RHS), repetition (*), and methods:
+let s = "  Hello, World!  "
+print(s.strip().upper())             # "HELLO, WORLD!"
+print("ha" * 3)                      # "hahaha"
+print("{} + {} = {}".format(2, 3, 5))</code></pre>
+
+      <h2 id="collections">3. Lists &amp; Dictionaries</h2>
+      <p>
+        Lists are mutable ordered sequences supporting negative indexing (<code>nums[-1]</code>), and dictionaries are key-value maps whose string keys can be accessed either by bracket (<code>person["name"]</code>) or dot notation (<code>person.name</code>).
+      </p>
+      <pre><code class="language-melody">let nums = [10, 20, 30]
+nums.append(40)
+let last = nums.pop()
+nums[0] = 99
+print(nums[0], nums[-1], len(nums))   # 99 30 3
+
+let person = {"name": "Alice", "age": 30}
+person["city"] = "Paris"
+print(person.name, person.get("role", "guest"))
+print(person.keys(), person.has("age"))
+
+del person["city"]                    # remove key from dict</code></pre>
+
+      <h2 id="control-flow">4. Control Flow &amp; Match</h2>
+      <p>
+        Melody provides <code>if</code> / <code>elif</code> / <code>else if</code> / <code>else</code>, <code>while</code>, C-style <code>for (init; cond; incr)</code>, <code>for (item in iterable)</code>, <code>break</code>, <code>continue</code>, and <code>match</code> statements. Logical operators support both symbol syntax (<code>&amp;&amp;</code>, <code>||</code>, <code>!</code>) and word aliases (<code>and</code>, <code>or</code>, <code>not</code>).
+      </p>
+      <pre><code class="language-melody">let score = 85
+if (score &gt;= 90) {
+    print("A")
+} elif (score &gt;= 80 and score &lt; 90) {
+    print("B")
+} else {
+    print("C")
+}
+
+for (i in range(0, 10, 2)) {
+    if (i == 6) { continue }
+    print(i)                  # 0, 2, 4, 8
+}
+
+enum Mode { Fast, Safe }
+let mode = Mode.Fast
+match (mode) {
+    case Mode.Fast { print("Compiled path") }
+    case Mode.Safe { print("Checked path") }
+    else { print("Unknown") }
+}</code></pre>
+
+      <h2 id="functions-and-closures">5. Functions &amp; Closures</h2>
+      <p>
+        Functions are first-class values. You can declare them with <code>fn</code> or assign anonymous function literals <code>(params) { ... }</code>. Functions capture their enclosing lexical environment as closures.
+      </p>
+      <pre><code class="language-melody">fn make_counter(start: int) {
+    let count = start
+    fn next() {
+        count += 1
+        return count
+    }
+    return next
+}
+
+let c = make_counter(10)
+print(c(), c(), c())   # 11 12 13
+
+# Anonymous function expression:
+let square = (x) { return x * x }
+print(square(7))       # 49</code></pre>
+
+      <h2 id="classes-and-oop">6. Classes &amp; Inheritance</h2>
+      <p>
+        Melody classes support constructors (<code>init</code>), single inheritance via <code>extends</code>, and parent method calls via <code>super</code>.
+      </p>
+      <div class="callout warn">
+        <strong class="callout-title">Explicit <code>self</code> Parameter Required</strong>
+        Every method in a Melody <code>class</code> — including <code>init</code> — must list <code>self</code> as its first parameter, and calls to <code>super</code> methods must pass <code>self</code> explicitly (e.g., <code>super.init(self, name)</code>).
+      </div>
+      <pre><code class="language-melody">class Animal {
+    fn init(self, name, sound) {
+        self.name = name
+        self.sound = sound
+    }
+
+    fn speak(self) {
+        return self.name + " says " + self.sound
+    }
+}
+
+class Dog extends Animal {
+    fn init(self, name) {
+        super.init(self, name, "Woof")
+    }
+
+    fn fetch(self, item) {
+        return self.name + " fetches the " + item
+    }
+}
+
+let dog = Dog("Rex")
+print(dog.speak())         # "Rex says Woof"
+print(dog.fetch("ball"))   # "Rex fetches the ball"</code></pre>
+
+      <h2 id="errors-and-contracts">7. Error Handling &amp; Contracts</h2>
+      <p>
+        Handle runtime failures with <code>try</code> / <code>catch</code> and raise custom exceptions with <code>throw</code>. Use <code>interface</code> and generic type parameters <code>&lt;T&gt;</code> for runtime contracts checked when arguments or variables bind.
+      </p>
+      <pre><code class="language-melody">interface Point { x: int, y: int }
+
+fn sum_point(p: Point): int {
+    return p.x + p.y
+}
+
+fn divide(a, b) {
+    if (b == 0) { throw "Division by zero!" }
+    return a / b
+}
+
+try {
+    print(sum_point({"x": 3, "y": 4}))  # 7
+    print(divide(10, 0))
+} catch (err) {
+    print("Caught:", err)
+}</code></pre>
+
+      <h2 id="complete-program">8. Complete Example: In-Memory TODO App</h2>
+      <pre><code class="language-melody"># A simple TODO app using lists, dicts, functions, and exceptions
+let todos = []
+
+fn add_todo(text: string) {
+    todos.append({"text": text, "done": false})
+    print("Added: " + text)
+}
+
+fn complete_todo(index: int) {
+    if (index &lt; 0 || index &gt;= len(todos)) {
+        throw "Invalid index: " + str(index)
+    }
+    todos[index]["done"] = true
+    print("Completed: " + todos[index]["text"])
+}
+
+fn show_todos() {
+    if (len(todos) == 0) {
+        print("No todos!")
+        return null
+    }
+    for (i = 0; i &lt; len(todos); i += 1) {
+        let todo = todos[i]
+        let status = "[ ]"
+        if (todo.done) { status = "[x]" }
+        print(str(i) + ". " + status + " " + todo.text)
+    }
+}
+
+add_todo("Learn Melody")
+add_todo("Build something cool")
+add_todo("Write tests")
+complete_todo(0)
+
+print("\nTodo list:")
+show_todos()</code></pre>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

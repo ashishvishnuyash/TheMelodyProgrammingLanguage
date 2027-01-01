@@ -1,0 +1,71 @@
+# Each scalar stores its value and a position in one forward pass.
+# Edges hold the parent position and the local partial derivative.
+let math = import("math")
+fn tape() {
+    let graph = []
+    fn node(value, edges) {
+        let result = {"value":float(value), "id":len(graph), "edges":edges}
+        graph.append(result)
+        return result
+    }
+    fn index(x) {
+        assert(x.id >= 0 && x.id < len(graph) && graph[x.id] == x, "Different computation graph")
+        return x.id
+    }
+    fn scalar(value) { return node(value, []) }
+    fn add(a,b) { return node(a.value + b.value, [[index(a),1.0],[index(b),1.0]]) }
+    fn sub(a,b) { return node(a.value - b.value, [[index(a),1.0],[index(b),-1.0]]) }
+    fn mul(a,b) { return node(a.value * b.value, [[index(a),b.value],[index(b),a.value]]) }
+    fn divide(a,b) {
+        let quotient = a.value / b.value
+        return node(quotient, [[index(a),1.0 / b.value],[index(b),-quotient / b.value]])
+    }
+    fn exp(a) {
+        let value = math.exp(a.value)
+        return node(value, [[index(a),value]])
+    }
+    fn log(a) {
+        assert(a.value > 0, "Logarithm requires a positive value")
+        return node(math.log(a.value), [[index(a),1.0 / a.value]])
+    }
+    fn relu(a) {
+        if (a.value > 0) { return node(a.value, [[index(a),1.0]]) }
+        return node(0.0, [[index(a),0.0]])
+    }
+    fn grad(loss, variables) {
+        let derivatives = []
+        for (i = 0; i < len(graph); i += 1) { derivatives.append(0.0) }
+        let end = index(loss)
+        derivatives[end] = 1.0
+        for (i = end; i >= 0; i -= 1) {
+            if (derivatives[i] == 0) { continue }
+            for (edge in graph[i].edges) {
+                let parent = edge[0]
+                derivatives[parent] = derivatives[parent] + edge[1] * derivatives[i]
+            }
+        }
+        let result = []
+        for (variable in variables) { result.append(derivatives[index(variable)]) }
+        return result
+    }
+    return {"scalar":scalar,"add":add,"sub":sub,"mul":mul,"divide":divide,"exp":exp,"log":log,"relu":relu,"grad":grad}
+}
+
+# objective(tape, parameters) returns one scalar loss. Build a fresh graph per step.
+fn minimize(objective, initial: list, rate, steps: int): list {
+    assert(rate > 0 && steps > 0 && len(initial) > 0, "Invalid optimizer settings")
+    let weights = initial
+    for (step = 0; step < steps; step += 1) {
+        let t = tape()
+        let params = []
+        for (w in weights) { params.append(t.scalar(w)) }
+        let loss = objective(t, params)
+        let gradients = t.grad(loss, params)
+        weights = []
+        for (j = 0; j < len(params); j += 1) {
+            weights.append(params[j].value - rate * gradients[j])
+        }
+    }
+    return weights
+}
+return {"tape":tape, "minimize":minimize}

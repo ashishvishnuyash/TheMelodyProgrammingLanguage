@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CLI, Checker, Debugger, Test, Formatter &amp; VS Code — Melody Tooling</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="tools/cli-and-devtools.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Compilers &amp; Tooling / CLI &amp; Devtools</div>
+      <h1>CLI, Static Checker, Debugger, Test Runner, Formatter &amp; Editor</h1>
+      <p class="lead">Every developer workflow built into the <code>melody</code> executable plus the VS Code extension and stdio Language Server.</p>
+
+      <h2 id="cli-commands">1. Complete CLI Command Reference</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Command</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>melody</code> / <code>melody repl</code></td><td>Starts the interactive multi-line REPL.</td></tr>
+            <tr><td><code>melody run &lt;file&gt;</code> / <code>melody &lt;file&gt;</code></td><td>Executes a <code>.mdy</code> script (remaining arguments are passed to <code>cli</code>).</td></tr>
+            <tr><td><code>melody run --watch &lt;file&gt;</code></td><td>Polls <code>file</code> every 1 second and re-runs automatically when modified.</td></tr>
+            <tr><td><code>melody check &lt;file&gt;</code></td><td>Runs conservative local type &amp; call checking without executing imports or code.</td></tr>
+            <tr><td><code>melody debug &lt;file&gt;</code></td><td>Launches interactive statement-level debugger on <code>stderr</code>.</td></tr>
+            <tr><td><code>melody build &lt;file&gt; -o &lt;path&gt;</code></td><td>Compiles typed numeric subset to native executable via GCC (<code>-O3 -fwrapv</code>).</td></tr>
+            <tr><td><code>melody build &lt;file&gt; -o &lt;path&gt; --llvm</code></td><td>Compiles numeric C output through Zig's Clang/LLVM driver.</td></tr>
+            <tr><td><code>melody build &lt;file&gt; -o &lt;path&gt; --app</code></td><td>Bundles full dynamic application (up to 256 modules + runtime/GC).</td></tr>
+            <tr><td><code>melody export-c &lt;file&gt;</code></td><td>Writes freestanding scalar C ABI (<code>mdy_*</code> functions) to <code>stdout</code>.</td></tr>
+            <tr><td><code>melody test [path]</code></td><td>Discovers and runs <code>test_*.mdy</code> / <code>*_test.mdy</code> files (defaults to <code>.</code>).</td></tr>
+            <tr><td><code>melody fmt &lt;file|dir&gt; [...]</code></td><td>Formats <code>.mdy</code> files in place using fixed 4-space rules.</td></tr>
+            <tr><td><code>melody init</code></td><td>Initializes <code>melody.json</code>, <code>melody_modules/</code>, and updates <code>.gitignore</code>.</td></tr>
+            <tr><td><code>melody install [github:user/repo[@ver]]</code></td><td>Installs GitHub package or all dependencies listed in <code>melody.json</code>.</td></tr>
+            <tr><td><code>melody uninstall &lt;name&gt;</code></td><td>Removes package from <code>melody_modules/</code> and <code>melody.json</code>.</td></tr>
+            <tr><td><code>melody version</code> / <code>melody help</code></td><td>Prints <code>Melody v0.1.0</code> or usage summary.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="static-checker">2. Static Type Checker (<code>melody check</code>)</h2>
+      <p>
+        Implemented in <code>src/compiler/check.inc</code>, <code>melody check</code> performs a fast, conservative single-pass inference over literals, variable bindings, direct function calls, return statements, and generics without executing user code, imports, or plugin initializers:
+      </p>
+      <ul>
+        <li>Infers types for literals, arithmetic/logical/comparison expressions, string concatenation/repetition, list concatenation, and direct calls to known functions (including single-parameter generics <code>&lt;T&gt;</code>).</li>
+        <li>Verifies standard type annotations (<code>int</code>, <code>float</code>, <code>bool</code>, <code>string</code>, <code>list</code>, <code>dict</code>, <code>function</code>, <code>bytes</code>, <code>null</code>, <code>object</code>) on assignments, call arguments, and returns, plus argument count on known functions.</li>
+        <li>Leaves dynamic or imported expressions unchecked (so dynamic code still checks cleanly without false positives), and checks branches in isolated scope snapshots.</li>
+        <li>Outputs diagnostics as <code>&lt;file&gt;:&lt;line&gt;:&lt;col&gt;: &lt;message&gt;</code> and exits non-zero on error.</li>
+      </ul>
+
+      <h2 id="debugger">3. Interactive Debugger (<code>melody debug</code>)</h2>
+      <p>
+        Implemented in <code>src/runtime/debug.inc</code>, the debugger pauses before each statement in block execution, prints <code>&lt;file&gt;:&lt;line&gt;:&lt;col&gt;</code>, and accepts commands at <code>debug&gt; </code> on <code>stderr</code>:
+      </p>
+      <ul>
+        <li><code>s</code> — step to the next statement</li>
+        <li><code>b &lt;LINE&gt;</code> — continue until reaching a statement on line <code>LINE</code></li>
+        <li><code>p &lt;NAME&gt;</code> — inspect variable <code>NAME</code> in the current scope chain (prints <code>&lt;list&gt;</code> / <code>&lt;dict&gt;</code> for collections or <code>str(val)</code> for scalars/objects)</li>
+        <li><code>c</code> — continue running without further stops</li>
+      </ul>
+
+      <h2 id="test-runner">4. Built-in Test Runner (<code>melody test</code>)</h2>
+      <p>
+        Discovers up to 256 files matching <code>test_*.mdy</code> or <code>*_test.mdy</code> recursively (skipping hidden <code>.*</code> directories). For each file, it evaluates top-level setup once and executes every top-level function named <code>test_*()</code> inside its own <code>try</code> trap and GC root frame:
+      </p>
+      <pre><code class="language-melody"># test_math.mdy
+fn test_addition() {
+    assert(1 + 1 == 2)
+}
+
+fn test_strings() {
+    assert("Melody".lower() == "melody")
+}</code></pre>
+      <pre><code class="language-powershell">.\build\melody.exe test tests</code></pre>
+
+      <h2 id="formatter">5. Code Formatter (<code>melody fmt</code>)</h2>
+      <p>Token-based formatter with zero configuration (<code>src/formatter/formatter.c</code>):</p>
+      <ul>
+        <li>4-space indentation, opening <code>{</code> on same line, closing <code>}</code> on its own line.</li>
+        <li>Spaces around binary operators (<code>x + y</code>) and after commas (<code>a, b</code>).</li>
+        <li>Collapses multiple top-level blank lines to one, trims trailing blank lines, ensures single trailing newline, and normalizes <code>#</code> comments to have a space after <code>#</code>.</li>
+      </ul>
+
+      <h2 id="vscode-lsp">6. VS Code Extension &amp; Stdio Language Server</h2>
+      <p>
+        Located in <code>editor/vscode/</code> (packaged into <code>build/melody.vsix</code> by <code>tools/package.ps1</code>):
+      </p>
+      <ul>
+        <li><strong>TextMate grammar &amp; language config:</strong> Syntax highlighting for <code>.mdy</code> files, bracket matching, and <code>#</code> / <code>/* */</code> comment toggling.</li>
+        <li><strong>Same-file intelligence:</strong> Uses line-based declaration matching (<code>fn</code>, <code>let</code>, <code>class</code>) for document symbols, completion, hover signatures, and go-to-definition (note: multi-line declarations and shadowing are outside its pattern scope).</li>
+        <li><strong>Diagnostics on save:</strong> Configure machine setting <code>melody.compiler</code> to an absolute path to a trusted <code>melody</code> executable; in trusted workspaces, saving runs <code>melody check &lt;file&gt;</code> and surfaces diagnostics in the editor.</li>
+        <li><strong>Standalone LSP:</strong> Other editors can launch <code>node editor/vscode/server.js</code> over stdio (JSON-RPC 2.0 with full-document sync).</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

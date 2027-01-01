@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline Machine Learning — Melody Documentation</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="tutorials/machine-learning.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Tutorials / Offline Machine Learning</div>
+      <h1>Offline Machine Learning in Melody</h1>
+      <p class="lead">Train linear/logistic models, neural networks, multiclass classifiers, K-means clusters, scalar autograd graphs, and attention blocks in pure Melody — or accelerate matrix multiplication on CPU/CUDA.</p>
+
+      <h2 id="overview">1. Pure-Melody Offline ML Stack</h2>
+      <p>
+        Melody's <code>lib/ml/</code> package implements matrix math, preprocessing (train/test splitting and z-score standardization), training, JSON model persistence (<code>melody.ml/1</code>), scalar reverse-mode automatic differentiation, and single-head self-attention entirely in standard <code>.mdy</code> files. No Python, model downloads, or GPU drivers are needed for the built-in suite.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Model / API</th>
+              <th>Targets</th>
+              <th>Options Dict Keys</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Regression</td>
+              <td><code>ml.fit("linear", x, y, opts)</code></td>
+              <td>Numeric</td>
+              <td><code>rate</code> (0.1), <code>epochs</code> (250), <code>l2</code> (0.0)</td>
+            </tr>
+            <tr>
+              <td>Binary Classification</td>
+              <td><code>ml.fit("logistic", x, y, opts)</code></td>
+              <td><code>0</code> or <code>1</code></td>
+              <td><code>rate</code> (0.1), <code>epochs</code> (250), <code>l2</code> (0.0)</td>
+            </tr>
+            <tr>
+              <td>Neural Network (1 hidden layer, tanh)</td>
+              <td><code>ml.fit("network", x, y, opts)</code></td>
+              <td><code>0</code> or <code>1</code></td>
+              <td><code>hidden</code> (5), <code>epochs</code> (500), <code>rate</code> (0.1), <code>seed</code> (42)</td>
+            </tr>
+            <tr>
+              <td>One-vs-Rest Classification</td>
+              <td><code>ml.fit("multiclass", x, y, opts)</code></td>
+              <td>Strings or ints (&ge;2 classes)</td>
+              <td><code>rate</code> (0.1), <code>epochs</code> (250), <code>l2</code> (0.0)</td>
+            </tr>
+            <tr>
+              <td>Clustering</td>
+              <td><code>ml.cluster(x, opts)</code></td>
+              <td>Unlabeled</td>
+              <td><code>k</code> (2), <code>epochs</code> (100)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="xor-neural-net">2. Train, Save &amp; Reload a Neural Network (XOR)</h2>
+      <p>
+        From <code>examples/ml/tensor.mdy</code>, this example trains a 5-hidden-unit tanh neural network on XOR, saves weights and standardization parameters to <code>build/xor.json</code>, reloads the model, and verifies predictions:
+      </p>
+      <pre><code class="language-melody">let ml = import("ml")
+let features = [[0, 0], [0, 1], [1, 0], [1, 1]]
+let labels = [0, 1, 1, 0]
+
+let model = ml.fit("network", features, labels, {
+    "hidden": 5,
+    "epochs": 500,
+    "rate": 0.1,
+    "seed": 42
+})
+
+ml.save(model, "build/xor.json")
+let restored = ml.load("build/xor.json")
+let predicted = ml.predict(restored, features)
+print("XOR predictions", predicted)   # [0, 1, 1, 0]
+assert(predicted == labels)</code></pre>
+
+      <h2 id="csv-workflow">3. CSV Training &amp; Inference Pipeline</h2>
+      <p>
+        Use <code>import("table")</code> alongside <code>ml.split</code> and <code>ml.scores</code> to train from CSV files and reuse models in a separate inference process:
+      </p>
+      <pre><code class="language-powershell">.\build\melody.exe run examples/ml/analytics.mdy --csv examples/ml/classification.csv --features length,width --target label --model logistic --out build/flowers.json
+.\build\melody.exe run examples/ml/predict.mdy --weights build/flowers.json --csv examples/ml/classification.csv</code></pre>
+      <p>
+        Note that <code>analytics.mdy</code> filters out rows with missing cells, performs a seeded split (setting aside <code>max(1, len(x) // 4)</code> observations), standardizes features using training statistics inside <code>ml.fit</code>, and stores <code>model["features"] = features</code> so <code>predict.mdy</code> reads the exact feature columns in order.
+      </p>
+
+      <h2 id="custom-models">4. Registering Custom Classifiers</h2>
+      <p>
+        Extend <code>ml</code> without touching the C runtime using <code>ml.register(name, train_fn, predict_fn)</code> (from <code>examples/ml/custom.mdy</code>). <code>train_fn(samples, labels, options)</code> receives already-standardized rows and returns JSON-serializable state; <code>predict_fn(state, row)</code> predicts for a single standardized row:
+      </p>
+      <pre><code class="language-melody">let ml = import("ml")
+
+fn train(samples, labels, options) {
+    return {"samples": samples, "labels": labels}
+}
+
+fn classify(state, row) {
+    let best = -1.0
+    let label = null
+    for (i = 0; i &lt; len(state.samples); i += 1) {
+        let dist = 0.0
+        for (j = 0; j &lt; len(row); j += 1) {
+            let delta = row[j] - state.samples[i][j]
+            dist += delta * delta
+        }
+        if (best &lt; 0 || dist &lt; best) {
+            best = dist
+            label = state.labels[i]
+        }
+    }
+    return label
+}
+
+ml.register("neighbor", train, classify)
+let model = ml.fit("neighbor", [[0, 0], [1, 1], [9, 10]], ["low", "low", "high"], {})
+print(ml.predict(model, [[0, 1], [8, 9]]))   # ["low", "high"]</code></pre>
+      <p>If you save a custom model with <code>ml.save</code>, register the same model name before calling <code>ml.load</code> / <code>ml.predict</code> in a new process.</p>
+
+      <h2 id="autograd">5. Scalar Reverse-Mode Autograd</h2>
+      <p>
+        <code>ml.autograd</code> builds a computation tape recording scalar operations (<code>scalar</code>, <code>add</code>, <code>sub</code>, <code>mul</code>, <code>divide</code>, <code>exp</code>, <code>log</code>, <code>relu</code>) and propagates gradients backwards with <code>t.grad(loss, variables)</code>, or runs gradient descent directly via <code>ad.minimize(objective, initial, rate, steps)</code>:
+      </p>
+      <pre><code class="language-melody">let ml = import("ml")
+let ad = ml.autograd
+let observations = [[-1, -1], [0, 2], [1, 5]]
+
+fn loss(t, params) {
+    let total = t.scalar(0)
+    for (pair in observations) {
+        let predicted = t.add(t.mul(params[0], t.scalar(pair[0])), params[1])
+        let error = t.sub(predicted, t.scalar(pair[1]))
+        total = t.add(total, t.mul(error, error))
+    }
+    return total
+}
+
+let fit = ad.minimize(loss, [0, 0], 0.1, 50)
+print("Learned slope and intercept:", fit)   # ~[3.0, 2.0]</code></pre>
+      <p>See <code>examples/ml/deep.mdy</code> for a two-hidden-layer ReLU network trained end-to-end with <code>ad.minimize</code>.</p>
+
+      <h2 id="text-and-transformer">6. Bag-of-Words Text Agent &amp; Transformer Attention</h2>
+      <p>
+        <code>ml.text</code> builds a token vocabulary from training strings and produces bag-of-words count matrices (<code>examples/ml/agent.mdy</code>). <code>ml.transformer</code> provides numerically stable <code>softmax</code>, scaled dot-product <code>attention(q, k, v, causal)</code>, and a single-head residual + LayerNorm + ReLU FFN <code>block(x, w, causal)</code>:
+      </p>
+      <pre><code class="language-melody">let ml = import("ml")
+let vocab = ml.text.vocabulary(["count words", "reading time"])
+let counts = ml.text.counts(vocab, ["count the words"])
+
+let out = ml.transformer.attention([[0], [0]], [[0], [0]], [[2], [8]], true)
+print(out)   # [[2], [5]]</code></pre>
+
+      <h2 id="gpu-tensor">7. Optional Native &amp; CUDA Tensor Extension</h2>
+      <p>
+        For faster double-precision matrix multiplication, compile <code>platform/tensor/tensor.c</code> into <code>build/tensor.mdyext</code> (CPU vectorized via GCC, or with <code>-Cuda</code> for NVRTC GPU kernels). Load it via <code>native(...)</code> as shown in <code>examples/accelerated.mdy</code>:
+      </p>
+      <pre><code class="language-powershell"># CPU vectorized extension:
+.\platform\tensor\build.ps1
+.\build\melody.exe examples/accelerated.mdy
+
+# CUDA extension (requires CUDA_PATH and NVRTC DLL on PATH):
+.\platform\tensor\build.ps1 -Cuda
+.\build\melody.exe examples/accelerated.mdy --gpu</code></pre>
+      <div class="callout danger">
+        <strong class="callout-title">Security Note on Native Extensions</strong>
+        Native <code>.mdyext</code> extensions run in-process with full host access. Only load extensions from trusted sources.
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

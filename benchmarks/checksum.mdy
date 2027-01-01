@@ -1,0 +1,10 @@
+# Read at runtime so the optimizer can't precompute the answer.
+fn checksum(n) {
+    let state = 17
+    for (i = 0; i < n; i += 1) {
+        state = (state * 48271 + i) % 2147483647
+    }
+    return state
+}
+let iterations = int(input())
+print(checksum(iterations))

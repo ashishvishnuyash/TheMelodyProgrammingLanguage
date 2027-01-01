@@ -1,0 +1,35 @@
+# Trusted local registry. A release includes its main.mdy source and digest.
+let versions=import("../lib/versions.mdy")
+let cli=import("cli")
+let os=import("os")
+let file=import("file")
+let json=import("json")
+let crypto=import("crypto")
+let path=import("path")
+cli.option("--index","Local package registry","examples/registry.json")
+cli.option("--manifest","Project manifest","examples/offline/melody.json")
+cli.option("--out","New directory for the resolved packages","build/resolved")
+let options=cli.parse()
+let index=json.parse(file.read(options.index))
+let manifest=json.parse(file.read(options.manifest))
+let plan=versions.solve(index,manifest.requires)
+let root=options.out
+assert(!path.exists(root),"Choose a new output directory")
+for (name in plan.keys()) {
+    assert(len(name)>0,"Empty name")
+    for (c in name) { assert("abcdefghijklmnopqrstuvwxyz0123456789_-".contains(c),"Invalid package name") }
+    let release=index[name][plan[name]]
+    assert(crypto.sha256(release.source)==release.sha256,"Changed source for "+name)
+}
+os.mkdir(root)
+os.mkdir(root+"/melody_modules")
+for (name in plan.keys()) {
+    let release=index[name][plan[name]]
+    let location=root+"/melody_modules/"+name
+    os.mkdir(location)
+    file.write(location+"/main.mdy",release.source)
+    let pkg={"name":name,"version":plan[name],"requires":release.get("requires",{})}
+    file.write(location+"/melody.json",json.stringify(pkg))
+}
+file.write(root+"/melody.json",json.stringify(manifest))
+print("Resolved",plan)

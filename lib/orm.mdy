@@ -1,0 +1,56 @@
+# Map records to a single SQLite table. Bind every data value.
+let db = import("sqlite")
+fn identifier(name:string) {
+    assert(len(name)>0,"Missing identifier")
+    for (c in name) {
+        assert("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(c),"Invalid identifier")
+    }
+    return "\"" + name + "\""
+}
+fn model(conn, name: string, schema:dict) {
+    let table = identifier(name)
+    let fields = schema.keys()
+    let columns = ""
+    let placeholders = ""
+    let updates = ""
+    let definition = "id INTEGER PRIMARY KEY"
+    let types = {"TEXT":true,"INTEGER":true,"REAL":true,"BLOB":true}
+    assert(len(fields)>0, "Missing fields")
+    for (key in fields) {
+        let column = identifier(key)
+        assert(key.lower()!="id" && types.has(schema[key]), "Invalid field")
+        if (columns!="") {
+            columns += ","
+            placeholders += ","
+            updates += ","
+        }
+        columns += column
+        placeholders += "?"
+        updates += column + "=?"
+        definition += ", " + column + " " + schema[key]
+    }
+    db.exec(conn,"CREATE TABLE IF NOT EXISTS " + table + "(" + definition + ")")
+    fn params(row) {
+        let data=[]
+        for (field in fields) { data.append(row[field]) }
+        return data
+    }
+    fn insert(row) {
+        db.exec(conn,"INSERT INTO " + table + "(" + columns + ") VALUES (" + placeholders + ")", params(row))
+        return db.query(conn,"SELECT last_insert_rowid() AS id")[0].id
+    }
+    fn all() { return db.query(conn,"SELECT * FROM " + table + " ORDER BY id") }
+    fn find(id:int) {
+        let results=db.query(conn,"SELECT * FROM " + table + " WHERE id=?",[id])
+        if (len(results)==0) { return null }
+        return results[0]
+    }
+    fn update(id:int,row) {
+        let data=params(row)
+        data.append(id)
+        db.exec(conn,"UPDATE " + table + " SET " + updates + " WHERE id=?",data)
+    }
+    fn remove(id:int) { db.exec(conn,"DELETE FROM " + table + " WHERE id=?",[id]) }
+    return {"insert":insert,"find":find,"update":update,"remove":remove,"all":all}
+}
+return {"model":model}

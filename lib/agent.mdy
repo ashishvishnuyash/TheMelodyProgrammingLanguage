@@ -1,0 +1,80 @@
+# A planner returns {"tool": name, "input": text} or {"answer": text}.
+# Only the caller's explicitly supplied single-argument tools can run.
+let codec = import("json")
+let http = import("http")
+
+fn run(planner, tools, goal) { return run_approved(planner, tools, goal, null) }
+
+fn run_approved(planner, tools, goal, approve) {
+    let history = []
+    for (step = 0; step < 4; step += 1) {
+        let action = planner(goal, tools.keys(), history)
+        if (type(action) != "dict") { throw "Planner must return an object" }
+        if (action.has("answer")) {
+            if (type(action.answer) != "string") { throw "Expected a text answer" }
+            return action.answer
+        }
+        let name = action.get("tool")
+        if (type(name) != "string" || !tools.has(name)) { throw "Unknown agent tool" }
+        let argument = action.get("input", "")
+        let tool = tools[name]
+        if (type(tool) == "dict") {
+            if (tool.get("side_effect", true) != false) {
+                if (approve == null || approve(name, argument) != true) { throw "Tool approval denied" }
+            }
+            tool = tool.run
+        }
+        let result = tool(argument)
+        history.append({"tool": name, "input": argument, "result": result})
+    }
+    throw "Agent reached its four-step limit"
+}
+
+fn ollama(model, port) { return provider(model, port, null, 30000) }
+
+# Return false from on_chunk to stop generation.
+fn provider(model, port, on_chunk, timeout_ms) {
+    assert(type(port) == "int" && port > 0 && port <= 65535, "Invalid model port")
+    fn plan(goal, names, history) {
+        let context = {"goal": goal, "available_tools": names, "observations": history}
+        let prompt = "Use a listed tool before answering. Return exactly one JSON object. "
+        prompt += "To call a tool, return {\"tool\":\"name\",\"input\":\"text\"}. "
+        prompt += "To finish, return {\"answer\":\"text\"}. Base the answer on observations.\n"
+        prompt += codec.stringify(context)
+        let payload = {"model": model, "prompt": prompt, "format": "json", "stream": false}
+        let url = "http://127.0.0.1:" + str(port) + "/api/generate"
+        if (on_chunk != null) {
+            payload.stream = true
+            let task = http.start("POST", url, codec.stringify(payload), timeout_ms, "application/json")
+            let answer = ""
+            let done = false
+            try {
+                while (true) {
+                    let line = http.next_line(task)
+                    if (line == null) { break }
+                    if (line == "") { continue }
+                    let part = codec.parse(line)
+                    if (part.has("error")) { throw part.error }
+                    let chunk = part.get("response","")
+                    if (on_chunk(chunk) == false) { throw "Generation cancelled" }
+                    answer += chunk
+                    done = part.get("done", false)
+                }
+                let status = http.await(task).status
+                if (status != 200 || !done) { throw "Incomplete model response" }
+            } catch (err) {
+                http.cancel(task)
+                try { http.await(task) } catch (ignored) {}
+                throw err
+            }
+            return codec.parse(answer)
+        }
+        let reply = http.post(url, codec.stringify(payload), "application/json")
+        if (reply.status != 200) { throw "Local model HTTP status " + str(reply.status) }
+        let envelope = codec.parse(reply.body)
+        return codec.parse(envelope.response)
+    }
+    return plan
+}
+
+return {"run": run, "run_approved": run_approved, "ollama": ollama, "ollama_stream": provider}

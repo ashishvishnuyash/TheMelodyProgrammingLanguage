@@ -1,0 +1,3 @@
+let answer = 21
+answer *= 2
+print(answer)

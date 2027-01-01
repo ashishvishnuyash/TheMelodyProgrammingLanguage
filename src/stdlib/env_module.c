@@ -82,13 +82,13 @@ static Value* builtin_env_all(Value** args, int argc) {
 }
 
 Value* create_env_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "load", builtin_env_load, 0, 1);
     module_add_fn(mod, "get",  builtin_env_get,  1, 1);
     module_add_fn(mod, "set",  builtin_env_set,  2, 2);
     module_add_fn(mod, "all",  builtin_env_all,  0, 0);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

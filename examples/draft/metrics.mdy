@@ -1,0 +1,18 @@
+# Share these calculations across the desktop, HTTP and agent examples.
+fn measure(text) {
+    let cleaned = text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    let words = 0
+    for (word in cleaned.split(" ")) {
+        if (word != "") { words += 1 }
+    }
+    # Round up to the nearest second at 200 words per minute.
+    let seconds = (words * 60 + 199) // 200
+    return {"words": words, "bytes": len(text), "seconds": seconds}
+}
+
+fn describe(text) {
+    let stats = measure(text)
+    return str(stats.words) + " words   /   " + str(stats.seconds) + " seconds to read   /   " + str(stats.bytes) + " bytes"
+}
+
+return {"measure": measure, "describe": describe}

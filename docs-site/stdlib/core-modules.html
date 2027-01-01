@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Core Runtime Modules — Melody Standard Library</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="stdlib/core-modules.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / C Standard Library / Core Runtime Modules</div>
+      <h1>Core Runtime Modules</h1>
+      <p class="lead">Built-in runtime modules compiled directly into Melody's core interpreter: <code>math</code>, <code>random</code>, <code>file</code>, <code>json</code>, and <code>task</code>.</p>
+
+      <h2 id="mod-math">1. <code>math</code> — Mathematical Functions &amp; Constants</h2>
+      <p>Import with <code>let math = import("math")</code>. Available in both main scripts and isolated CPU workers.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Member</th><th>Params / Type</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>sin(x)</code>, <code>cos(x)</code>, <code>tan(x)</code></td><td>1 number</td><td><code>float</code></td><td>Radians.</td></tr>
+            <tr><td><code>asin(x)</code>, <code>acos(x)</code>, <code>atan(x)</code></td><td>1 number</td><td><code>float</code></td><td>Inverse trig functions.</td></tr>
+            <tr><td><code>atan2(y, x)</code></td><td>2 numbers</td><td><code>float</code></td><td>Two-argument arctangent.</td></tr>
+            <tr><td><code>sqrt(x)</code></td><td>1 number &ge; 0</td><td><code>float</code></td><td>Errors if <code>x &lt; 0</code>.</td></tr>
+            <tr><td><code>log(x)</code>, <code>log10(x)</code></td><td>1 number &gt; 0</td><td><code>float</code></td><td>Natural / base-10 log. Errors if <code>x &lt;= 0</code>.</td></tr>
+            <tr><td><code>exp(x)</code></td><td>1 number</td><td><code>float</code></td><td>Exponential <em>e</em><sup>x</sup>.</td></tr>
+            <tr><td><code>pow(base, exponent)</code></td><td>2 numbers</td><td><code>float</code></td><td>Always returns <code>float</code>.</td></tr>
+            <tr><td><code>floor(x)</code>, <code>ceil(x)</code></td><td>1 number</td><td><code>int</code></td><td>Returns integer value.</td></tr>
+            <tr><td><code>abs(x)</code></td><td>1 number</td><td><code>float</code></td><td>Floating-point magnitude via <code>fabs</code>.</td></tr>
+            <tr><td><code>pi</code>, <code>e</code>, <code>inf</code></td><td>constants</td><td><code>float</code></td><td><code>3.141592653589793</code>, <code>2.718281828459045</code>, <code>INFINITY</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-random">2. <code>random</code> — Pseudo-Random Numbers</h2>
+      <p>Import with <code>let random = import("random")</code>. Auto-seeds once from <code>time(NULL)</code> using C's <code>rand()</code>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>random.random()</code></td><td>none</td><td><code>float</code></td><td>Uniform value in <code>[0.0, 1.0)</code>.</td></tr>
+            <tr><td><code>random.randint(lo, hi)</code></td><td>2 ints</td><td><code>int</code></td><td>Inclusive integer in <code>[lo, hi]</code>. Errors if <code>lo &gt; hi</code>.</td></tr>
+            <tr><td><code>random.choice(list)</code></td><td>1 list</td><td><code>Value</code></td><td>Random element. Errors on empty list.</td></tr>
+            <tr><td><code>random.shuffle(list)</code></td><td>1 list</td><td><code>null</code></td><td>Fisher-Yates shuffle in place.</td></tr>
+            <tr><td><code>random.seed(n)</code></td><td>1 int</td><td><code>null</code></td><td>Sets C PRNG seed via <code>srand</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-file">3. <code>file</code> — Convenience File Operations</h2>
+      <p>Import with <code>let file = import("file")</code>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>file.read(path)</code></td><td><code>string</code></td><td><code>string</code></td><td>Reads entire file in binary mode (<code>"rb"</code>).</td></tr>
+            <tr><td><code>file.write(path, content)</code></td><td><code>string, string</code></td><td><code>null</code></td><td>Overwrites file in binary mode (<code>"wb"</code>).</td></tr>
+            <tr><td><code>file.append(path, content)</code></td><td><code>string, string</code></td><td><code>null</code></td><td>Appends string in <code>"ab"</code> mode.</td></tr>
+            <tr><td><code>file.exists(path)</code></td><td><code>string</code></td><td><code>bool</code></td><td>Checks whether path can be opened for reading.</td></tr>
+            <tr><td><code>file.readlines(path)</code></td><td><code>string</code></td><td><code>list</code></td><td>Returns list of lines (4096-byte line buffer, strips trailing <code>\r</code>/<code>\n</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="mod-json">4. <code>json</code> — JSON Parsing &amp; Serialization</h2>
+      <p>Import with <code>let json = import("json")</code>. Available inside CPU workers.</p>
+      <div class="api-card">
+        <div class="api-sig"><code class="sig-name">json.parse(text: string)</code><span class="api-ret">returns Value</span></div>
+        <p>Parses strict JSON into Melody values (<code>null</code>, <code>bool</code>, <code>int</code>, <code>float</code>, <code>string</code>, <code>list</code>, <code>dict</code>). Supports <code>\uXXXX</code> escapes including UTF-16 surrogate pairs decoded to UTF-8 (rejects <code>\u0000</code> and unpaired surrogates). Maximum nesting depth is <code>128</code>. Trailing non-whitespace causes an error.</p>
+      </div>
+      <div class="api-card">
+        <div class="api-sig"><code class="sig-name">json.stringify(value)</code><span class="api-ret">returns string</span></div>
+        <p>Serializes values up to depth <code>128</code> (cyclic lists/dicts raise an error). Rejects non-finite floats (<code>NaN</code>/<code>Inf</code>) and non-JSON types (<code>function</code>, <code>object</code>, <code>bytes</code>, <code>file</code>, handles). Formats floats with <code>%.17g</code> (appending <code>.0</code> if needed).</p>
+      </div>
+
+      <h2 id="mod-task">5. <code>task</code> &amp; <code>async</code>/<code>await</code> — Isolated CPU Workers</h2>
+      <p>
+        Melody runs CPU tasks on OS threads (<code>pthread</code>) where each worker owns an independent interpreter, heap, and environment. Up to <strong>16 CPU tasks</strong> may be outstanding simultaneously per parent thread.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Params</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>task.spawn(fn, input)</code> / <code>async(fn, input)</code></td><td>1-arg <code>function</code>, JSON data</td><td><code>task</code> handle</td><td>Serializes <code>input</code> via JSON; launches worker thread. Workers cannot spawn nested workers.</td></tr>
+            <tr><td><code>task.join(handle)</code> / <code>await(handle)</code></td><td><code>task</code> handle</td><td><code>Value</code></td><td>Blocks until worker completes; re-throws worker errors or returns parsed JSON output.</td></tr>
+            <tr><td><code>task.ready(handle)</code></td><td><code>task</code> handle</td><td><code>bool</code></td><td>Non-blocking check whether worker has finished.</td></tr>
+            <tr><td><code>task.cancel(handle)</code></td><td><code>task</code> handle</td><td><code>null</code></td><td>Signals atomic cancellation; worker aborts at next expression boundary with <code>"Task cancelled"</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code class="language-melody">let task = import("task")
+
+fn compute(n) {
+    let sum = 0
+    for (i = 0; i &lt; n; i += 1) { sum += i }
+    return sum
+}
+
+let job = task.spawn(compute, 10000)
+print("Result:", task.join(job))</code></pre>
+      <div class="callout warn">
+        <strong class="callout-title">Worker Isolation Rules</strong>
+        <ul>
+          <li>Workers do <strong>not</strong> inherit captured closure variables — only the function's name, parameter, and AST body are passed, plus the single JSON-copied input.</li>
+          <li>Inside a worker, <code>import(...)</code> allows <strong>only</strong> <code>"math"</code> and <code>"json"</code>, and <code>native()</code> is disabled.</li>
+          <li>Values crossing the boundary must be acyclic JSON types (<code>null</code>, <code>bool</code>, <code>int</code>, <code>float</code>, <code>string</code>, <code>list</code>, or <code>dict</code> with string keys, max depth 128).</li>
+          <li>Keep task handles reachable until joined — garbage collecting an unjoined handle cancels and joins it automatically.</li>
+        </ul>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

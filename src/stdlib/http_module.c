@@ -1,7 +1,10 @@
+#ifndef MELODY_CURL
 #include "http_module.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+#include <errno.h>
 
 /* Forward-declare from interpreter.c — avoids TokenType clash with Windows SDK */
 void runtime_error(int line, const char* fmt, ...);
@@ -16,6 +19,7 @@ void runtime_error(int line, const char* fmt, ...);
   #define CLOSE_SOCKET closesocket
   #define SOCK_ERR WSAGetLastError()
 #else
+  #include <strings.h>
   #include <sys/socket.h>
   #include <netinet/in.h>
   #include <arpa/inet.h>
@@ -165,6 +169,43 @@ static char* tcp_recv_all(socket_t sock, size_t* out_len) {
 
 /* ---- HTTP Response Parser ---- */
 
+static int same_header(const char* s, const char* name) {
+#ifdef _WIN32
+    return _stricmp(s, name) == 0;
+#else
+    return strcasecmp(s, name) == 0;
+#endif
+}
+
+/* Local model servers may chunk even a non-streaming JSON response. */
+static char* decode_chunks(const char* data, size_t length) {
+    const char* end = data + length;
+    char* result = malloc(length + 1);
+    if (!result) runtime_error(0, "http: out of memory");
+    size_t used = 0;
+    while (data < end && isxdigit((unsigned char)*data)) {
+        char* after;
+        errno = 0;
+        unsigned long long size = strtoull(data, &after, 16);
+        if (errno) break;
+        if (*after == ';') after = strstr(after, "\r\n");
+        if (!after || end - after < 2 || memcmp(after, "\r\n", 2)) break;
+        data = after + 2;
+        if (size == 0) {
+            result[used] = '\0';
+            return result;
+        }
+        if (end - data < 2 || size > (size_t)(end - data - 2) ||
+            memcmp(data + size, "\r\n", 2)) break;
+        memcpy(result + used, data, size);
+        used += size;
+        data += size + 2;
+    }
+    free(result);
+    runtime_error(0, "http: incomplete chunked response");
+    return NULL;
+}
+
 /* Parse raw HTTP response into a Melody dict: {status, headers, body} */
 static Value* parse_http_response(const char* raw, size_t raw_len) {
     Value* result = value_new_dict();
@@ -197,7 +238,8 @@ static Value* parse_http_response(const char* raw, size_t raw_len) {
 
     /* Parse headers into a dict */
     Value* headers = value_new_dict();
-    const char* hdr_start = line_end + (line_end[1] == '\n' ? 1 : 2);
+    int chunked = 0;
+    const char* hdr_start = line_end + (line_end[0] == '\r' ? 2 : 1);
 
     if (hdr_end) {
         const char* cur = hdr_start;
@@ -216,6 +258,8 @@ static Value* parse_http_response(const char* raw, size_t raw_len) {
                 while (vstart < next && *vstart == ' ') vstart++;
                 size_t vlen = next - vstart;
                 char* val = melody_strndup(vstart, vlen);
+                if (same_header(key, "Transfer-Encoding") && same_header(val, "chunked"))
+                    chunked = 1;
 
                 dict_set(headers, value_new_string_take(key), value_new_string_take(val));
             }
@@ -230,7 +274,7 @@ static Value* parse_http_response(const char* raw, size_t raw_len) {
     if (hdr_end) {
         const char* body = hdr_end + hdr_sep_len;
         size_t body_len = raw_len - (body - raw);
-        char* body_str = melody_strndup(body, body_len);
+        char* body_str = chunked ? decode_chunks(body, body_len) : melody_strndup(body, body_len);
         dict_set(result, value_new_string("body"), value_new_string_take(body_str));
     } else {
         dict_set(result, value_new_string("body"), value_new_string(""));
@@ -253,7 +297,7 @@ static Value* do_http_request(const char* method, const char* url,
         runtime_error(0, "http: cannot connect to %s:%d", pu.host, pu.port);
 
     /* Build request */
-    size_t req_cap = 4096 + body_len;
+    size_t req_cap = 4096u + body_len + (content_type ? strlen(content_type) : 0);
     char* req = (char*)malloc(req_cap);
     int req_len;
 
@@ -349,7 +393,7 @@ static Value* builtin_http_delete(Value** args, int argc) {
 /* ========== Module Creation ========== */
 
 Value* create_http_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
 
     Value* mod = value_new_dict();
@@ -358,6 +402,8 @@ Value* create_http_module(void) {
     module_add_fn(mod, "put",    builtin_http_put,    2, 3);
     module_add_fn(mod, "delete", builtin_http_delete,  1, 1);
 
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }
+
+#endif

@@ -1,0 +1,18 @@
+# Compile with melody build examples/native.mdy -o build/primes.exe
+fn prime(n) {
+    if (n < 2) { return 0 }
+    for (d = 2; d * d <= n; d += 1) {
+        if (n % d == 0) { return 0 }
+    }
+    return 1
+}
+
+fn count_primes(limit) {
+    let total = 0
+    for (candidate = 2; candidate <= limit; candidate += 1) {
+        total += prime(candidate)
+    }
+    return total
+}
+
+print("Primes up to 1000:", count_primes(1000))

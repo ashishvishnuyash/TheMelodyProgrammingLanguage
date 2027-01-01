@@ -1,0 +1,60 @@
+# Single hidden layer. Tanh activation, sigmoid output and binary cross-entropy.
+let mx = import("./matrix.mdy")
+let gradient = import("./gradient.mdy")
+fn activate(weights, biases, row) {
+    let hidden = []
+    for (j = 0; j < len(weights); j += 1) {
+        let z = mx.dot(weights[j], row) + biases[j]
+        hidden.append(2.0 * gradient.sigmoid(2.0 * z) - 1.0)
+    }
+    return hidden
+}
+
+fn fit(x, y, options) {
+    let rate = options.get("rate", 0.1)
+    let epochs = options.get("epochs", 500)
+    let width = options.get("hidden", 5)
+    let seed = options.get("seed", 42)
+    assert(type(width) == "int" && width > 0 && type(epochs) == "int" && epochs > 0 && rate > 0, "Invalid network shape or learning settings")
+    assert(type(seed) == "int" && seed > 0 && seed < 2147483647, "Invalid seed")
+    for (target in y) { assert(target == 0 || target == 1, "Expected binary targets") }
+    let features = len(x[0])
+    let w = mx.matrix(width, features, 0.0)
+    let b = mx.vector(width, 0.0)
+    let v = mx.vector(width, 0.0)
+    let offset = 0.0
+    for (j = 0; j < width; j += 1) {
+        for (k = 0; k < features; k += 1) {
+            seed = seed * 48271 % 2147483647
+            w[j][k] = seed / 1073741824.0 - 1.0
+        }
+        seed = seed * 48271 % 2147483647
+        v[j] = seed / 1073741824.0 - 1.0
+    }
+    for (epoch = 0; epoch < epochs; epoch += 1) {
+        for (i = 0; i < len(x); i += 1) {
+            let h = activate(w, b, x[i])
+            let delta = gradient.sigmoid(mx.dot(v, h) + offset) - y[i]
+            # Backpropagate before updating each outgoing weight.
+            for (j = 0; j < width; j += 1) {
+                let dh = delta * v[j] * (1.0 - h[j] * h[j])
+                for (k = 0; k < features; k += 1) {
+                    w[j][k] = w[j][k] - rate * dh * x[i][k]
+                }
+                b[j] = b[j] - rate * dh
+                v[j] = v[j] - rate * delta * h[j]
+            }
+            offset -= rate * delta
+        }
+    }
+    return {"input_weights": w, "biases": b, "output_weights": v, "offset": offset}
+}
+fn probability(state, row) {
+    let h = activate(state.input_weights, state.biases, row)
+    return gradient.sigmoid(mx.dot(state.output_weights, h) + state.offset)
+}
+fn predict(state, row) {
+    if (probability(state, row) >= 0.5) { return 1 }
+    return 0
+}
+return {"fit": fit, "predict": predict, "probability": probability}

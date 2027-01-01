@@ -1,0 +1,21 @@
+let ad = import("lib/ml/autograd.mdy")
+fn test_shared_gradient() {
+    let t = ad.tape()
+    let x = t.scalar(3)
+    let y = t.scalar(4)
+    let square = t.mul(x,x)
+    let loss = t.add(t.mul(square,y),square)
+    assert(t.grad(loss,[x,y]) == [30,9])
+    assert(t.grad(square,[x,y]) == [6,0])
+}
+fn test_chain_rule() {
+    let t = ad.tape()
+    let x = t.scalar(2)
+    let y = t.scalar(4)
+    let value = t.log(t.exp(t.divide(x,y)))
+    let grad = t.grad(value,[x,y])
+    assert(abs(grad[0] - 0.25) < 0.000001 && abs(grad[1] + 0.125) < 0.000001)
+    let other = ad.tape()
+    try { t.add(x,other.scalar(1)) } catch (err) { return true }
+    assert(false)
+}

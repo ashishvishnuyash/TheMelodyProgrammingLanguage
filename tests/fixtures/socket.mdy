@@ -1,0 +1,8 @@
+let cli=import("cli")
+let http=import("http")
+cli.option("--port","port",0)
+let ws=http.ws_open("ws://127.0.0.1:"+str(cli.parse().port))
+http.ws_send(ws,"Melody")
+assert(http.ws_read(ws)=="Melody")
+http.ws_close(ws)
+print("WebSocket echo passed")

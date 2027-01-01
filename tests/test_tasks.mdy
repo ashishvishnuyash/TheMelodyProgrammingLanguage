@@ -1,0 +1,31 @@
+fn test_parallel() {
+    fn square(row) {
+        row[0] = row[0] * row[0]
+        return row
+    }
+    let data = [5]
+    let handles = []
+    for (i = 0; i < 8; i += 1) { handles.append(async(square,data)) }
+    collect()
+    for (handle in handles) { assert(await(handle) == [25]) }
+    assert(data == [5])
+}
+fn test_cancel() {
+    let task = import("task")
+    fn busy(n) { while (true) { n += 1 } }
+    let h = task.spawn(busy,0)
+    task.cancel(h)
+    try { task.join(h) } catch (err) {
+        assert(err.contains("cancelled") && task.ready(h))
+        return true
+    }
+    assert(false)
+}
+fn test_worker_error() {
+    fn fail(x) { throw x }
+    try { await(async(fail,"worker failed")) } catch (err) {
+        assert(err.contains("worker failed"))
+        return true
+    }
+    assert(false)
+}

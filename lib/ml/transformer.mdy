@@ -1,0 +1,66 @@
+# Single-head self-attention with causal masking, residuals and layer normalization.
+let mx = import("./matrix.mdy")
+let math = import("math")
+fn softmax(logits) {
+    let peak=logits[0]
+    for (v in logits) { if (v > peak) { peak=v } }
+    let total=0.0
+    let result=[]
+    for (v in logits) {
+        let e=math.exp(v-peak)
+        result.append(e)
+        total+=e
+    }
+    for (i=0; i<len(result); i+=1) { result[i]=result[i]/total }
+    return result
+}
+fn attention(q,k,v,causal:bool) {
+    let width=mx.check(q)
+    assert(width==mx.check(k) && len(k)==len(v),"Incompatible attention shapes")
+    assert(!causal || len(q)==len(k),"Causal attention requires matching sequence lengths")
+    let out=[]
+    let dim=mx.check(v)
+    for (i=0; i<len(q); i+=1) {
+        let limit=len(k)
+        if (causal) { limit=i+1 }
+        let logits=[]
+        for (j=0; j<limit; j+=1) { logits.append(mx.dot(q[i],k[j])/math.sqrt(width)) }
+        let weights=softmax(logits)
+        let combined=mx.vector(dim,0.0)
+        for (j=0; j<limit; j+=1) {
+            for (d=0; d<dim; d+=1) { combined[d]=combined[d]+weights[j]*v[j][d] }
+        }
+        out.append(combined)
+    }
+    return out
+}
+fn residual(x,y) {
+    assert(len(x)==len(y) && mx.check(x)==mx.check(y),"Residual dimensions differ")
+    let result=[]
+    for (i=0; i<len(x); i+=1) {
+        let row=[]
+        let mean=0.0
+        for (j=0; j<len(x[i]); j+=1) {
+            let z=x[i][j]+y[i][j]
+            row.append(z)
+            mean+=z
+        }
+        mean/=len(row)
+        let variance=0.0
+        for (z in row) { variance+=(z-mean)*(z-mean) }
+        let scale=math.sqrt(variance/len(row)+0.00001)
+        for (j=0; j<len(row); j+=1) { row[j]=(row[j]-mean)/scale }
+        result.append(row)
+    }
+    return result
+}
+fn block(x,w,causal:bool) {
+    let h=attention(mx.multiply(x,w.q),mx.multiply(x,w.k),mx.multiply(x,w.v),causal)
+    let mixed=residual(x,mx.multiply(h,w.out))
+    let middle=mx.multiply(mixed,w.up)
+    for (row in middle) {
+        for (j=0; j<len(row); j+=1) { row[j]=max(0.0,row[j]) }
+    }
+    return residual(mixed,mx.multiply(middle,w.down))
+}
+return {"softmax":softmax,"attention":attention,"block":block}

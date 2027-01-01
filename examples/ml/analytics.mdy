@@ -1,0 +1,37 @@
+let table = import("../../lib/table.mdy")
+let ml = import("../../lib/ml/main.mdy")
+let cli = import("cli")
+cli.option("--csv", "Dataset with a header row", "examples/ml/data.csv")
+cli.option("--features", "Comma-separated numeric column names", "hours")
+cli.option("--target", "Numeric target column", "output")
+cli.option("--out", "Where to save the model", "build/trained.json")
+cli.option("--model", "linear, logistic, network or multiclass", "linear")
+let config = cli.parse()
+let features = config.features.split(",")
+let target = config.target
+let rows = table.read_csv(config.csv)
+if (config.model != "multiclass") { print("Target summary", table.describe(rows, target)) }
+fn complete(row) {
+    if (row[target] == null) { return false }
+    for (feature in features) { if (row[feature] == null) { return false } }
+    return true
+}
+let clean = table.where(rows, complete)
+let x = table.numeric(clean, features)
+let y = table.column(clean, target)
+if (config.model != "multiclass") { y = table.column(table.numeric(clean, [target]), 0) }
+let parts = ml.split(x, y, max(1, len(x) // 4), 17)
+let model = ml.fit(config.model, parts.train_x, parts.train_y, {})
+let predicted = ml.predict(model, parts.test_x)
+
+print("Training rows", len(parts.train_x), "Held-out rows", len(parts.test_x))
+if (config.model == "linear") {
+    let metrics = ml.scores(parts.test_y, predicted)
+    print("MAE", metrics.mae, "RMSE", metrics.rmse)
+} else { print("Accuracy", ml.accuracy(parts.test_y, predicted)) }
+model["features"] = features
+ml.save(model, config.out)
+let restored = ml.load(config.out)
+let after = ml.predict(restored, parts.test_x)
+assert(after == predicted)
+print("Reloaded predictions", after)

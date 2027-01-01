@@ -1,0 +1,23 @@
+# Explicitly select the optional CPU or CUDA matrix kernel.
+let tensor = native("../build/tensor.mdyext")
+let cli = import("cli")
+cli.flag("--gpu", "Run matrix products on the GPU")
+let gpu = cli.parse().gpu
+fn batch() {
+    let dataset = tensor.matrix([[9,9],[-1,1],[0,1],[1,1]])
+    return tensor.rows(dataset,1,4)
+}
+let x = batch()
+collect()
+let xt = tensor.matrix([[-1,0,1],[1,1,1]])
+let y = [-1,2,5]
+let weights = [[0.0],[0.0]]
+for (epoch = 0; epoch < 40; epoch += 1) {
+    let predictions = tensor.data(tensor.matmul(x,tensor.matrix(weights),gpu))
+    let residuals = []
+    for (i = 0; i < 3; i += 1) { residuals.append([predictions[i][0]-y[i]]) }
+    let grad = tensor.data(tensor.matmul(xt,tensor.matrix(residuals),gpu))
+    for (i = 0; i < 2; i += 1) { weights[i][0] = weights[i][0] - 0.25 * grad[i][0] }
+}
+print("GPU",gpu,"fitted weights",weights)
+assert(abs(weights[0][0]-3) < 0.000001 && abs(weights[1][0]-2) < 0.000001)

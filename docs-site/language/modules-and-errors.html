@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modules, Errors &amp; GC — Melody Language Reference</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="language/modules-and-errors.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Language Reference / Modules, Errors &amp; GC</div>
+      <h1>Modules, Error Handling &amp; Garbage Collection</h1>
+      <p class="lead">How <code>import()</code> resolves modules and isolates namespaces, how <code>try</code>/<code>catch</code>/<code>throw</code> unwind the stack, and how Melody's tracing GC reclaims cyclic objects.</p>
+
+      <h2 id="imports">1. Module Resolution Order</h2>
+      <p>
+        Calling <code>import(name)</code> (where <code>name</code> evaluates to a string) first checks built-in C runtime modules:
+        <code>math</code>, <code>random</code>, <code>json</code>, <code>file</code>, <code>task</code>, <code>net</code>, <code>os</code>, <code>time</code>, <code>path</code>, <code>http</code>, <code>sqlite</code>, <code>cli</code>, <code>regex</code>, <code>crypto</code>, <code>uuid</code>, <code>url</code>, <code>log</code>, <code>env</code>, and <code>ui</code>.
+      </p>
+      <p>
+        Note: Inside CPU worker threads (<code>async</code> / <code>task.spawn</code>), only <code>"math"</code> and <code>"json"</code> may be imported.
+      </p>
+      <p>If <code>name</code> is not a built-in module, <code>resolve_module()</code> in <code>src/runtime/interpreter.c</code> searches 6 paths in exact priority order:</p>
+      <ol>
+        <li><code>&lt;caller_dir&gt;/melody_modules/&lt;name&gt;/main.mdy</code> (when caller path has a directory and <code>name</code> is relative without <code>:</code>)</li>
+        <li><code>&lt;caller_dir&gt;/&lt;name&gt;</code> (same condition)</li>
+        <li><code>melody_modules/&lt;name&gt;/main.mdy</code> (relative to working directory)</li>
+        <li><code>&lt;name&gt;</code> (relative to working directory or absolute path)</li>
+        <li><code>lib/&lt;name&gt;/main.mdy</code> (for bare names without <code>.</code>, <code>/</code>, <code>\</code>, or <code>:</code>)</li>
+        <li><code>lib/&lt;name&gt;.mdy</code> (for bare names without <code>.</code>, <code>/</code>, <code>\</code>, or <code>:</code>)</li>
+      </ol>
+
+      <h2 id="namespaces">2. Library Mode vs Include Mode</h2>
+      <p>
+        Melody distinguishes modern private libraries from legacy include scripts by inspecting the imported file's final top-level statement:
+      </p>
+      <ul>
+        <li><strong>Private Library Mode (recommended):</strong> If the last top-level statement in the file is <code>return { ... }</code>, the module executes inside a fresh, isolated scope (<code>env_new(NULL)</code> with built-ins). It must return a <code>dict</code> of exported functions/values. Each <code>import()</code> call runs the library body with a fresh private state, while the parsed AST is cached by canonical path.</li>
+        <li><strong>Legacy Include Mode:</strong> If the file does not end with a top-level <code>return</code>, its statements execute directly inside the caller's environment and <code>import()</code> evaluates to <code>null</code>.</li>
+      </ul>
+      <pre><code class="language-melody"># counter.mdy (private library)
+let hidden = 0
+fn increment() {
+    hidden += 1
+    return hidden
+}
+return {"next": increment}</code></pre>
+      <pre><code class="language-melody"># caller.mdy
+let left = import("counter.mdy")
+let right = import("counter.mdy")
+print(left.next(), left.next(), right.next())   # 1 2 1</code></pre>
+      <p>
+        Import chains are limited to depth 64 and actively check <code>interp-&gt;chain</code> for cyclic imports (raising <code>"Import cycle at '...'"</code>).
+      </p>
+
+      <h2 id="errors">3. Error Handling (<code>try</code> / <code>catch</code> / <code>throw</code> / <code>assert</code>)</h2>
+      <p>
+        Runtime errors and explicit <code>throw expr</code> statements unwind via C <code>setjmp</code>/<code>longjmp</code> frames when inside a <code>try { ... } catch (err) { ... }</code> block:
+      </p>
+      <ul>
+        <li><strong>Thrown values:</strong> If <code>throw</code> passes a <code>string</code>, <code>err</code> receives that exact string; otherwise it is converted with <code>str()</code>. Built-in runtime errors pass a message formatted as <code>"RuntimeError [at line N]: &lt;file&gt;:&lt;line&gt;:&lt;col&gt;: &lt;message&gt;"</code>.</li>
+        <li><strong>Uncaught errors:</strong> Outside any <code>try</code> block, uncaught errors print to <code>stderr</code> and terminate the process with exit code <code>1</code>.</li>
+        <li><strong><code>assert(cond, msg?)</code>:</strong> Throws <code>"Assertion failed"</code> or <code>"Assertion failed: &lt;msg&gt;"</code> if <code>cond</code> is falsy.</li>
+        <li><strong>State restoration:</strong> Entering <code>catch</code> restores the enclosing environment, import depth, GC root stack frame, and clears pending <code>return</code>/<code>break</code>/<code>continue</code> signals.</li>
+      </ul>
+
+      <h2 id="gc">4. Tracing Garbage Collector &amp; Memory Model</h2>
+      <p>
+        Implemented in <code>src/core/heap.c</code>, each interpreter thread owns a dedicated tracing mark-sweep heap:
+      </p>
+      <ul>
+        <li><strong>Root stack checkpoints:</strong> Every <code>eval()</code> call, block statement, and loop iteration saves <code>heap_frame()</code> and restores it via <code>heap_restore()</code>, keeping only the returned expression value alive on the root stack.</li>
+        <li><strong>Cycle collection:</strong> Traces <code>Env</code> parent/value tables, lists, dicts, closures, classes, objects, and registered <code>cli</code> defaults/handlers. Cyclic lists and dicts are collected automatically and formatted safely as <code>"[&lt;cycle&gt;]"</code> or compared safely by <code>==</code>.</li>
+        <li><strong>Manual collection:</strong> Calling <code>collect()</code> forces an immediate full mark-sweep pass and returns the number of remaining live heap objects.</li>
+        <li><strong>Automatic threshold:</strong> After sweeping, the next collection threshold is set to <code>live * 2 + 4096</code>.</li>
+        <li><strong>Finalizers:</strong> Unreachable <code>VAL_FILE</code> values auto-close their <code>FILE*</code>, and <code>VAL_HANDLE</code> values run their C <code>drop</code> destructor (closing SQLite handles, cancelling/joining CPU tasks, releasing tensor buffers, etc.).</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+let hidden = 27
+
+fn test_private_exports() {
+    let left = import("tests/fixtures/counter.mdy")
+    let right = import("tests/fixtures/counter.mdy")
+    assert(left.next() == 1)
+    assert(left.next() == 2)
+    assert(right.next() == 1)
+    assert(hidden == 27)
+    assert(!left.has("hidden"))
+}
+
+fn test_local_scope() {
+    fn nested() {
+        let hidden = 5
+        hidden += 1
+        return hidden
+    }
+    assert(nested() == 6)
+    assert(hidden == 27)
+}
+
+fn test_error_scope() {
+    fn fail() {
+        let hidden = 44
+        throw "failed"
+    }
+    try { fail() } catch (err) {
+        assert(err == "failed")
+        assert(hidden == 27)
+        return true
+    }
+    assert(false)
+}

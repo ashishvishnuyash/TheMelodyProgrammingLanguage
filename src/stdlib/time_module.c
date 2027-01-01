@@ -128,7 +128,7 @@ static Value* builtin_time_millis(Value** args, int argc) {
 /* ========== Module Creation ========== */
 
 Value* create_time_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
 
     Value* mod = value_new_dict();
@@ -138,6 +138,6 @@ Value* create_time_module(void) {
     module_add_fn(mod, "format", builtin_time_format, 2, 2);
     module_add_fn(mod, "millis", builtin_time_millis, 0, 0);
 
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

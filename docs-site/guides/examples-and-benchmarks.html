@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Examples, Tests &amp; Benchmarks — Melody Documentation</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="guides/examples-and-benchmarks.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Examples &amp; Benchmarks</div>
+      <h1>Examples, Verification Suites &amp; Benchmarks</h1>
+      <p class="lead">Catalog of all runnable repository examples, automated test suites, and documented performance measurements.</p>
+
+      <h2 id="examples-catalog">1. Repository Examples Catalog</h2>
+      <p>Run all examples from the repository root so module imports resolve cleanly:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Path</th><th>Command / Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>examples/hello.mdy</code></td><td>Hello World, variables, arithmetic, power (<code>**</code>), integer division (<code>//</code>).</td></tr>
+            <tr><td><code>examples/features.mdy</code></td><td>Comprehensive tour of data types, list/dict/string methods, loops, closures, and built-ins.</td></tr>
+            <tr><td><code>examples/fibonacci.mdy</code></td><td>Recursive and iterative Fibonacci sequence.</td></tr>
+            <tr><td><code>examples/application.mdy</code></td><td>Enums, interfaces, generics, classes, closures, <code>match</code>, <code>try</code>/<code>catch</code>, and <code>async</code>/<code>await</code>. Compiles with <code>--app</code>.</td></tr>
+            <tr><td><code>examples/typed.mdy</code></td><td>Typed annotations, arrays, scalar records, stepped negative range; compiles in native numeric mode (and <code>--llvm</code>).</td></tr>
+            <tr><td><code>examples/native.mdy</code></td><td>Prime counter up to 1000 (<code>168</code>); compiles directly with <code>melody build</code>.</td></tr>
+            <tr><td><code>examples/dashboard.mdy</code></td><td>SQLite + <code>orm</code> + <code>frame</code> + <code>site</code> + <code>web</code> local analytics server on port <code>8792</code>.</td></tr>
+            <tr><td><code>examples/draft/server.mdy</code></td><td>Loopback web UI (<code>examples/draft/index.html</code>) &amp; JSON API on port <code>8787</code>.</td></tr>
+            <tr><td><code>examples/draft/desktop.mdy</code></td><td>Native Win32 / GTK 3 desktop word-count app with live 250 ms timer.</td></tr>
+            <tr><td><code>examples/draft/agent.mdy</code></td><td>Offline scripted planner demo (or Ollama model with <code>--model &lt;name&gt;</code>).</td></tr>
+            <tr><td><code>examples/ml/tensor.mdy</code></td><td>Trains XOR neural network, saves/reloads <code>build/xor.json</code>.</td></tr>
+            <tr><td><code>examples/ml/analytics.mdy</code> &amp; <code>predict.mdy</code></td><td>Trains <code>linear</code>/<code>logistic</code>/<code>network</code>/<code>multiclass</code> on CSV files and runs separate inference.</td></tr>
+            <tr><td><code>examples/ml/autograd.mdy</code> &amp; <code>deep.mdy</code></td><td>Reverse-mode scalar autograd curve fitting &amp; 2-hidden-layer ReLU training.</td></tr>
+            <tr><td><code>examples/ml/custom.mdy</code> &amp; <code>agent.mdy</code></td><td>Custom nearest-neighbor model via <code>ml.register</code> and bag-of-words intent agent.</td></tr>
+            <tr><td><code>examples/accelerated.mdy</code></td><td>Trains linear regression using <code>build/tensor.mdyext</code> (CPU or <code>--gpu</code> CUDA).</td></tr>
+            <tr><td><code>examples/court/build.ps1</code></td><td>Builds the WebAssembly <strong>Pulse Court</strong> browser game from <code>examples/court/physics.mdy</code>.</td></tr>
+            <tr><td><code>examples/interop/math.mdy</code></td><td>Freestanding scalar exports tested with <code>python -B tools/targets.py</code>.</td></tr>
+            <tr><td><code>examples/offline/main.mdy</code></td><td>Vendored dependency example verified by <code>tools/packages.mdy</code> against <code>melody.lock</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="verification">2. Running the Test Suites</h2>
+      <pre><code class="language-powershell"># Core Melody language, library, ML, autograd, transformer &amp; task tests:
+.\build\melody.exe test tests
+
+# Hidden desktop GUI control check (Win32 / GTK 3):
+.\build\melody.exe tests/fixtures/ui.mdy
+
+# Offline integration suite (native, locations, offline lock tampering, check/debug, --app, REPL, web, simulated agent):
+python -B tests/integration.py
+
+# VS Code Language Server Protocol (stdio JSON-RPC) test:
+node tests/editor.mjs
+
+# Optional libcurl tests (concurrent HTTP, binary echo, timeouts, untrusted TLS rejection, streaming, WebSockets):
+node tests/http.mjs
+node tests/socket.mjs</code></pre>
+
+      <h2 id="benchmarks">3. Performance Benchmarks</h2>
+      <p>
+        From <code>ROADMAP.md</code> and <code>benchmarks/run.py</code> (single-recurrence integer checksum reading iteration count from <code>stdin</code>; timings include process startup and I/O, median of 7 short / 9 long samples after 1 warm-up):
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Iterations</th>
+              <th class="num">Melody GCC</th>
+              <th class="num">Melody LLVM</th>
+              <th class="num">C</th>
+              <th class="num">Rust</th>
+              <th class="num">Go</th>
+              <th class="num">Melody Interp</th>
+              <th class="num">Python</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>150,000</td>
+              <td class="num">9.30 ms</td>
+              <td class="num">9.90 ms</td>
+              <td class="num">9.44 ms</td>
+              <td class="num">9.20 ms</td>
+              <td class="num">13.81 ms</td>
+              <td class="num">371.87 ms</td>
+              <td class="num">81.49 ms</td>
+            </tr>
+            <tr>
+              <td>20,000,000</td>
+              <td class="num">96.95 ms</td>
+              <td class="num">111.90 ms</td>
+              <td class="num">95.90 ms</td>
+              <td class="num">104.63 ms</td>
+              <td class="num">99.52 ms</td>
+              <td class="num">&mdash;</td>
+              <td class="num">&mdash;</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Run the benchmark suite yourself after building Melody:</p>
+      <pre><code class="language-powershell">python -B benchmarks/run.py</code></pre>
+      <p>
+        Additional documented measurements in <code>ROADMAP.md</code>:
+      </p>
+      <ul>
+        <li><strong>Local web server (<code>benchmarks/server.py</code>):</strong> Completed 100,000 checked loopback requests across 4 clients at 362.30 req/s (p50 15.263 ms, p95 17.959 ms, p99 19.394 ms; sampled RSS 6.45&ndash;6.84 MiB, finishing at 6.81 MiB).</li>
+        <li><strong>Collection &amp; allocation workloads (<code>benchmarks/workloads.ps1</code>):</strong> 50,000 array updates ran in 220.52 ms / 7.72 MiB (interpreter) vs 106.26 ms / 3.32 MiB (native); 50,000 record calls ran in 321.30 ms / 7.90 MiB (interpreter) vs 106.22 ms / 2.55 MiB (native); 10,000 JSON round trips ran in 106.80 ms / 7.52 MiB (interpreter).</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

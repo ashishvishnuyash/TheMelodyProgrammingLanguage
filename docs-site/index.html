@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Melody Programming Language — Documentation &amp; Tutorials</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-root="" data-page="index.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <section class="hero">
+        <span class="hero-kicker">Melody Language v0.1.0 &middot; Pure C11 Runtime &amp; Compiler</span>
+        <h1>Start with a script. Ship a <em>native app.</em></h1>
+        <p class="lead">
+          Melody is a general-purpose programming language implemented in C11. Write expressive scripts with closures,
+          classes, contracts, and an embedded standard library — or compile typed numeric code to native machine code,
+          bundle full dynamic apps, export WebAssembly &amp; C ABIs, and train offline ML models with zero external dependencies.
+        </p>
+        <div class="cta-row">
+          <a class="btn primary" href="tutorials/getting-started.html">Get Started</a>
+          <a class="btn" href="tutorials/tour-of-melody.html">Take the Language Tour</a>
+          <a class="btn" href="stdlib/builtins.html">Explore Standard Library</a>
+        </div>
+      </section>
+
+      <h2 id="quick-taste">30-Second Taste of Melody</h2>
+      <p>
+        Melody combines clean dynamic scripting with optional runtime-checked type annotations, string-tag enums,
+        structural interfaces, single-parameter generics, <code>match</code> dispatch, and isolated CPU worker tasks:
+      </p>
+      <pre><code class="language-melody">enum Status { Idle, Ready, Failed }
+interface Named { name: string }
+
+fn first&lt;T&gt;(x: T, y: T): T { return x }
+
+class Project {
+    fn init(self, name) { self.name = name }
+    fn label(self) { return self.name }
+}
+
+fn describe(project: Named, state: Status) {
+    match (state) {
+        case Status.Ready { return project.name + " ready" }
+        case Status.Failed { throw "Failed" }
+        else { return "Idle" }
+    }
+}
+
+fn twice(x: int): int { return x * 2 }
+
+let project = Project("Melody")
+let job = async(twice, 21)
+print(describe(project, first(Status.Ready, Status.Idle)), await(job))
+# Output: Melody ready 42</code></pre>
+
+      <h2 id="execution-modes">Four Ways to Run Melody Code</h2>
+      <p>
+        The CLI (<code>melody.exe</code> on Windows, <code>melody</code> on Linux/macOS) uses one shared lexer and parser across every execution mode:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Command</th>
+              <th>Mode</th>
+              <th>Best For</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>melody run app.mdy</code> / <code>melody app.mdy</code></td>
+              <td>Tracing-GC Interpreter</td>
+              <td>Full language: closures, classes, imports, SQLite, HTTP, desktop UI, ML, tasks, REPL.</td>
+            </tr>
+            <tr>
+              <td><code>melody build app.mdy -o out.exe</code></td>
+              <td>Numeric Native Compiler</td>
+              <td>Typed numeric/scalar subsets lowered to freestanding C (<code>-O3 -fwrapv</code> via GCC or Zig LLVM).</td>
+            </tr>
+            <tr>
+              <td><code>melody build app.mdy -o out.exe --app</code></td>
+              <td>Application Bundler</td>
+              <td>Standalone executables bundling up to 256 statically resolved <code>.mdy</code> modules with the dynamic runtime.</td>
+            </tr>
+            <tr>
+              <td><code>melody export-c lib.mdy</code></td>
+              <td>Freestanding C ABI</td>
+              <td>Exporting <code>mdy_*</code> scalar functions to C shared libraries, WebAssembly (<code>wasm32-freestanding</code>), Android, and Apple targets.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="documentation-map">Explore the Documentation</h2>
+      <div class="card-grid">
+        <a class="card" href="tutorials/getting-started.html">
+          <h3>1. Tutorials</h3>
+          <p>Build from source, learn every language feature, and build web apps, desktop GUIs, offline ML models, and Wasm demos.</p>
+        </a>
+        <a class="card" href="language/syntax-and-types.html">
+          <h3>2. Language Reference</h3>
+          <p>Lexical rules, all 14 runtime value types, operator precedence, scoping, classes with explicit <code>self</code>, modules, and GC.</p>
+        </a>
+        <a class="card" href="stdlib/builtins.html">
+          <h3>3. C Standard Library</h3>
+          <p>32 built-ins, type methods, and 19 built-in modules: <code>math</code>, <code>json</code>, <code>task</code>, <code>os</code>, <code>http</code>, <code>sqlite</code>, <code>regex</code>, <code>crypto</code>, <code>ui</code>, and more.</p>
+        </a>
+        <a class="card" href="libraries/web-and-data.html">
+          <h3>4. Melody Libraries (lib/)</h3>
+          <p>Pure-Melody modules for HTTP routing, SSR HTML, SQLite ORM, CSV tables, DataFrames, ML, autograd, attention, and AI agents.</p>
+        </a>
+        <a class="card" href="tools/cli-and-devtools.html">
+          <h3>5. Compilers &amp; Tooling</h3>
+          <p>Static checker, step debugger, test runner, formatter, VS Code LSP, native/LLVM compiler, C plugins, and offline lockfiles.</p>
+        </a>
+        <a class="card" href="guides/examples-and-benchmarks.html">
+          <h3>6. Examples &amp; Benchmarks</h3>
+          <p>Complete guide to every runnable demo (Draft, Pulse Court, ML, Interop), test harness, and C/Rust/Go/Python benchmarks.</p>
+        </a>
+      </div>
+
+      <h2 id="highlights">What Is Included Out of the Box</h2>
+      <ul>
+        <li><strong>Zero-dependency core:</strong> Compiles cleanly with GCC (C11) on Windows and Linux. SQLite 3, a custom regex engine, SHA-256/512, MD5, HMAC, Base64, JSON, and TCP sockets are bundled directly in C.</li>
+        <li><strong>Optional capabilities:</strong> Link <code>libcurl</code> (<code>CURL=1</code> or <code>tools/setup-curl.ps1</code>) for verified HTTPS, async HTTP workers, streaming lines, and WebSockets; link GTK 3 on Linux (<code>GTK=1</code>) for native desktop UI alongside the built-in Win32 backend.</li>
+        <li><strong>Offline ML &amp; optional GPU kernels:</strong> Pure-Melody linear/logistic regression, neural networks, K-means, scalar reverse-mode autograd, and single-head transformer attention in <code>lib/ml/</code>, plus an optional C/CUDA <code>tensor.mdyext</code> native extension.</li>
+        <li><strong>Developer suite built into one binary:</strong> <code>melody repl</code>, <code>melody check</code>, <code>melody debug</code>, <code>melody test</code>, <code>melody fmt</code>, <code>melody run --watch</code>, and <code>melody init/install/uninstall</code>.</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="assets/search-data.js"></script>
+  <script src="assets/site.js"></script>
+</body>
+</html>

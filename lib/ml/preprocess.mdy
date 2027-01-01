@@ -1,0 +1,70 @@
+let mx = import("./matrix.mdy")
+let math = import("math")
+let stats = import("../data.mdy")
+
+# Deterministic Fisher-Yates shuffle. The input arrays are never modified.
+fn split(x: list, y: list, test_count: int, seed: int): dict {
+    assert(len(x) == len(y) && test_count > 0 && test_count < len(x), "Invalid split")
+    let indices = range(len(x))
+    let state = (seed % 2147483646 + 2147483646) % 2147483646 + 1
+    for (i = len(x) - 1; i > 0; i -= 1) {
+        state = state * 48271 % 2147483647
+        let j = state % (i + 1)
+        let temp = indices[j]
+        indices[j] = indices[i]
+        indices[i] = temp
+    }
+    let out = {"train_x": [], "train_y": [], "test_x": [], "test_y": []}
+    for (k = 0; k < len(indices); k += 1) {
+        let idx = indices[k]
+        if (k < test_count) {
+            out.test_x.append(x[idx])
+            out.test_y.append(y[idx])
+        } else {
+            out.train_x.append(x[idx])
+            out.train_y.append(y[idx])
+        }
+    }
+    return out
+}
+
+fn scaler(x: list): dict {
+    let centers = []
+    let scales = []
+    for (column in mx.transpose(x)) {
+        let info = stats.summary(column)
+        centers.append(info.mean)
+        let scale = math.sqrt(info.variance)
+        if (scale == 0) { scale = 1.0 }
+        scales.append(scale)
+    }
+    return {"centers": centers, "scales": scales}
+}
+
+fn transform(s: dict, x: list): list {
+    let count = mx.check(x)
+    assert(count == len(s.centers) && count == len(s.scales), "Wrong feature count")
+    let result = []
+    for (row in x) {
+        let v = []
+        for (j = 0; j < count; j += 1) { v.append((row[j] - s.centers[j]) / s.scales[j]) }
+        result.append(v)
+    }
+    return result
+}
+
+fn scores(actual: list, predicted: list): dict {
+    assert(len(actual) == len(predicted) && len(actual) > 0, "Expected matched observations")
+    let sum_abs = 0.0
+    let sum_sq = 0.0
+    let matches = 0
+    for (i = 0; i < len(actual); i += 1) {
+        let delta = predicted[i] - actual[i]
+        sum_abs += abs(delta)
+        sum_sq += delta * delta
+        if (actual[i] == predicted[i]) { matches += 1 }
+    }
+    return {"mae": sum_abs / len(actual), "rmse": math.sqrt(sum_sq / len(actual)), "accuracy": float(matches) / len(actual)}
+}
+
+return {"split": split, "scaler": scaler, "transform": transform, "scores": scores}

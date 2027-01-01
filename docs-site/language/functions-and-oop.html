@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Functions, Classes &amp; Contracts — Melody Language Reference</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="language/functions-and-oop.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Language Reference / Functions, Classes &amp; Contracts</div>
+      <h1>Functions, Classes &amp; Contracts</h1>
+      <p class="lead">First-class functions, closures, classes with explicit <code>self</code> and single inheritance, runtime type annotations, enums, interfaces, and generics.</p>
+
+      <h2 id="functions">1. Defining &amp; Calling Functions</h2>
+      <p>Melody supports three ways to construct a function:</p>
+      <pre><code class="language-melody"># 1. Named fn declaration (supports type annotations &amp; generics)
+fn add(a: int, b: int): int {
+    return a + b
+}
+
+# 2. Assignment function syntax
+multiply = (a, b) {
+    return a * b
+}
+
+# 3. Anonymous function expression (lambda)
+let apply = (f, x, y) { return f(x, y) }
+print(apply(add, 2, 3), apply(multiply, 4, 5))   # 5 20</code></pre>
+      <p>
+        If a function finishes without executing a <code>return</code> statement, the value of its last evaluated statement (or <code>null</code> for empty blocks) is returned — though explicit <code>return</code> is best practice and required in native compilation mode. Arity is strictly checked on every call.
+      </p>
+
+      <h2 id="closures">2. Lexical Closures</h2>
+      <p>
+        Functions capture a reference to their defining environment (<code>closure</code>). Inner functions can read and mutate captured outer bindings (unless shadowed by <code>let</code>):
+      </p>
+      <pre><code class="language-melody">fn accumulator(initial) {
+    let total = initial
+    fn add(delta) {
+        total += delta
+        return total
+    }
+    return add
+}
+
+let acc = accumulator(100)
+print(acc(10), acc(25))   # 110 135</code></pre>
+
+      <h2 id="classes">3. Classes, Methods, <code>self</code> &amp; Inheritance</h2>
+      <p>
+        Classes bundle methods into a class blueprint (<code>VAL_CLASS</code>) and instantiate objects (<code>VAL_OBJECT</code>) when called like a function: <code>ClassName(args...)</code>.
+      </p>
+      <ul>
+        <li><strong>Constructor (<code>init</code>):</strong> Automatically invoked if defined on the class or an ancestor.</li>
+        <li><strong>Explicit <code>self</code> parameter:</strong> Every class method (including <code>init</code>) receives the instance as its first parameter. Calling <code>obj.method(a, b)</code> checks that <code>method</code> declares <code>3</code> parameters (<code>self, a, b</code>).</li>
+        <li><strong>Fields vs methods:</strong> Setting <code>self.x = 1</code> writes to the object's fields dictionary. Reading <code>obj.attr</code> checks instance fields first, then walks the class hierarchy for methods.</li>
+        <li><strong>Single inheritance (<code>extends</code>) &amp; <code>super</code>:</strong> Inside a method, <code>super</code> is bound to the parent class. Calling a parent method via <code>super.method(self, ...)</code> passes <code>self</code> explicitly.</li>
+      </ul>
+      <pre><code class="language-melody">class Shape {
+    fn init(self, label: string) {
+        self.label = label
+    }
+    fn describe(self) {
+        return "Shape(" + self.label + ")"
+    }
+}
+
+class Circle extends Shape {
+    fn init(self, label: string, radius: float) {
+        super.init(self, label)
+        self.radius = radius
+    }
+    fn describe(self) {
+        return super.describe(self) + " r=" + str(self.radius)
+    }
+}
+
+let c = Circle("unit", 1.0)
+print(c.describe())   # "Shape(unit) r=1"</code></pre>
+
+      <h2 id="annotations">4. Type Annotations &amp; Enforcement</h2>
+      <p>
+        Variables declared with <code>let</code>, function parameters, and function return types may carry a type identifier annotation (<code>: int</code>, <code>: float</code>, <code>: string</code>, <code>: bool</code>, <code>: list</code>, <code>: dict</code>, <code>: bytes</code>, <code>: function</code>, or an enum/interface/class name):
+      </p>
+      <pre><code class="language-melody">let count: int = 0
+count = 5          # OK
+# count = "bad"    # RuntimeError: count expects int, got string
+
+fn scale(x: float, k: float): float {
+    return x * k
+}</code></pre>
+      <p>
+        In the interpreter, annotations are checked at binding time, on subsequent reassignments to that variable, and when returning from annotated functions. In <code>melody check</code>, known local/literal/call types are also verified statically before execution.
+      </p>
+
+      <h2 id="enums-interfaces-generics">5. Enums, Interfaces &amp; Generics</h2>
+
+      <h3 id="enums">Enums</h3>
+      <p>
+        <code>enum Name { A, B, C }</code> lowers to a dictionary <code>{"@schema": "enum", "A": "Name.A", "B": "Name.B", "C": "Name.C"}</code>. Annotating a variable or parameter as <code>: Name</code> verifies that assigned values equal one of the enum's string tags:
+      </p>
+      <pre><code class="language-melody">enum Level { Low, High }
+let lvl: Level = Level.Low
+print(lvl)           # "Level.Low"
+# lvl = "other"      # RuntimeError: lvl expects Level, got string</code></pre>
+
+      <h3 id="interfaces">Interfaces</h3>
+      <p>
+        <code>interface Name { field: type, ... }</code> lowers to <code>{"@schema": "interface", "field": "type", ...}</code>. When bound to a parameter or variable typed <code>: Name</code>, both dictionaries and class instances (<code>VAL_OBJECT</code>) are accepted as long as every required field (or method on the object/superclass, checked with type <code>"function"</code>) exists and matches the declared type name:
+      </p>
+      <pre><code class="language-melody">interface Named { name: string }
+
+fn greet(item: Named) {
+    print("Hello,", item.name)
+}
+
+class User {
+    fn init(self, name: string) { self.name = name }
+}
+
+greet({"name": "Dict"})
+greet(User("Object"))</code></pre>
+
+      <h3 id="generics">Single-Parameter Generics</h3>
+      <p>
+        Functions may declare one type parameter <code>&lt;T&gt;</code>, which must appear in at least one parameter annotation. At runtime, the first parameter carrying <code>T</code> binds <code>"@type"</code> in the call's scope to that argument's runtime type name, and subsequent <code>T</code> parameters plus the <code>: T</code> return annotation must match it:
+      </p>
+      <pre><code class="language-melody">fn first&lt;T&gt;(a: T, b: T): T {
+    return a
+}
+
+print(first(1, 2))          # 1 (T = int)
+print(first("hi", "bye"))   # "hi" (T = string)
+# first("hi", 2)            # RuntimeError: b expects string, got int</code></pre>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

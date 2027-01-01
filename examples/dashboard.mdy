@@ -1,0 +1,28 @@
+let site = import("site")
+let orm = import("orm")
+let db = import("sqlite")
+let frame = import("frame")
+let web = import("web")
+let cli = import("cli")
+cli.option("--port","Local HTTP port",8792)
+cli.option("--limit","Number of connections",100)
+let config=cli.parse()
+let conn=db.open(":memory:")
+let readings=orm.model(conn,"readings",{"area":"TEXT","hours":"REAL"})
+for (row in [["Design",12],["Research",23],["Writing",19],["Design",18],["Writing",15]]) {
+    readings.insert({"area":row[0],"hours":row[1]})
+}
+fn overview() { return frame.from_rows(readings.all()).summarize("area","hours") }
+fn home(req) {
+    let report=overview()
+    let title=site.element("h1",["Weekly focus"])
+    let description=site.element("p",["Average hours per project, grouped by activity."])
+    let chart=site.bars(report.column("group"), report.column("mean"))
+    return web.html(site.page("Weekly focus", site.element("main",[title,description,chart])))
+}
+fn api(req) { return web.json(overview().rows) }
+fn before(req) { return null }
+fn after(req,response) { print(req.path, response.status) return response }
+let routes=web.router({"/":{"GET":home}, "/data":{"GET":api}})
+web.serve(config.port, site.middleware(routes,before,after),config.limit)
+db.close(conn)

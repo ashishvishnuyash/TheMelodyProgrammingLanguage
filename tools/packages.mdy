@@ -1,0 +1,63 @@
+# Offline verification of a flat, vendored Melody source tree.
+let versions = import("../lib/versions.mdy")
+let cli = import("cli")
+let os = import("os")
+let file = import("file")
+let path = import("path")
+let json = import("json")
+let crypto = import("crypto")
+cli.option("--project", "Directory containing melody.json", ".")
+cli.flag("--lock", "Write a new lockfile from trusted local sources")
+let config = cli.parse()
+os.chdir(config.project)
+
+fn source(pathname) { return file.read(pathname).replace("\r\n","\n") }
+fn files(root, depth, result) {
+    assert(depth < 32, "Package tree too deep")
+    let entries = os.listdir(root)
+    sort(entries)
+    for (entry in entries) {
+        let name = root + "/" + entry
+        if (path.isdir(name)) {
+            assert(entry != "melody_modules", "Place dependencies in the project module directory")
+            files(name, depth + 1, result)
+        } elif (entry.endswith(".mdy") || entry == "melody.json") {
+            result.append([name, crypto.sha256(source(name))])
+        }
+    }
+}
+let locked = []
+let visiting = {}
+let complete = {}
+fn resolve(manifest) {
+    let rules = manifest.get("requires", {})
+    let names = rules.keys()
+    sort(names)
+    for (name in names) {
+        assert(len(name) > 0 && !name.contains("/") && !name.contains("\\") && !name.contains(":") && !name.contains("."), "Invalid package name")
+        assert(!visiting.get(name,false), "Circular dependency " + name)
+        let root = "melody_modules/" + name
+        let pkg = json.parse(source(root + "/melody.json"))
+        assert(pkg.name == name && path.isfile(root + "/main.mdy"), "Invalid module " + name)
+        assert(versions.accepts(rules[name], pkg.version), "Incompatible version for " + name)
+        if (!complete.has(name)) {
+            visiting[name] = true
+            resolve(pkg)
+            visiting[name] = false
+            let contents = []
+            files(root, 0, contents)
+            locked.append([name, pkg.version, contents])
+            complete[name] = true
+        }
+    }
+}
+let root_text = source("melody.json")
+resolve(json.parse(root_text))
+let result = json.stringify(["melody.lock/1", crypto.sha256(root_text), locked])
+if (config.lock) {
+    file.write("melody.lock",result + "\n")
+    print("Locked", len(locked), "packages")
+} else {
+    assert(source("melody.lock").strip() == result, "Dependency files or manifest changed")
+    print("Verified", len(locked), "packages")
+}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Native Compiler, App Mode, C ABI &amp; Packages — Melody Tooling</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="tools/compilers-and-packages.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Compilers &amp; Tooling / Compilers, ABI &amp; Packages</div>
+      <h1>Native Compiler, App Mode, C ABI &amp; Packages</h1>
+      <p class="lead">Detailed guide to Melody's compilation backends, freestanding C/WebAssembly/mobile targets, native C plugins, package manager, and offline lockfile tooling.</p>
+
+      <h2 id="numeric-compiler">1. Numeric Native Compiler (<code>src/compiler/native.c</code>)</h2>
+      <p>
+        Compiles a statically checked numeric/scalar subset to a standalone C11 program compiled with <code>-O3 -fwrapv</code> (via GCC, or Zig Clang/LLVM with <code>--llvm</code>). Generated binaries do not link the Melody interpreter.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Supported in Numeric Native Mode</th><th>Requires <code>--app</code> or Interpreter</th></tr></thead>
+          <tbody>
+            <tr><td>Signed 64-bit <code>int</code>, <code>float</code>, <code>bool</code>, comparisons, bitwise ops on <code>int</code></td><td><code>**</code> exponentiation, bit shifts (<code>&lt;&lt;</code>, <code>&gt;&gt;</code>), dynamic expressions</td></tr>
+            <tr><td>String literals, <code>==</code>/<code>!=</code> on strings, <code>len(str)</code></td><td>String methods (<code>.split()</code>, etc.), <code>+</code> concatenation, slicing</td></tr>
+            <tr><td>Fixed-size homogeneous non-empty arrays (<code>[2, 4, 6]</code>) &amp; fixed-shape scalar records</td><td>Empty lists, <code>.append()</code>, heterogeneous/growing dicts, aliases</td></tr>
+            <tr><td><code>if</code>/<code>else</code>, <code>while</code>, C <code>for</code>, stepped <code>for (i in range(...))</code>, scalar functions &amp; recursion</td><td>Closures, classes, imports, <code>try</code>/<code>catch</code>/<code>throw</code>, <code>match</code></td></tr>
+            <tr><td>Top-level <code>print(...)</code> and <code>int(input())</code></td><td>Stdlib modules (<code>http</code>, <code>sqlite</code>, <code>file</code>, <code>ui</code>, <code>ml</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>Top-level helper functions must precede top-level statements and end with an explicit <code>return</code>.</li>
+        <li>Unannotated function parameters and returns default to <code>int</code>; built-in names are reserved; locals must be initialized before branching or looping and keep a single native type.</li>
+        <li>Output path cannot end in <code>.mdy</code> or <code>.c</code>.</li>
+      </ul>
+
+      <h2 id="app-bundler">2. Application Bundler (<code>melody build ... --app</code>)</h2>
+      <p>
+        <code>src/compiler/app.c</code> emits C statement blocks (<code>block0</code>, <code>block1</code>, ...) with pre-wired node evaluators and links directly against the Melody C runtime, collector, and SQLite object (<code>build/obj/sqlite3.o</code>):
+      </p>
+      <ul>
+        <li>Supports classes, closures, dynamic lists/dicts, exceptions, enums, interfaces, generics, and CPU tasks.</li>
+        <li>Statically resolves literal non-builtin <code>import("...")</code> targets at build time and bundles up to <strong>256</strong> modules into the binary.</li>
+        <li>Computed imports, external data/CSV/HTML assets, and <code>.mdyext</code> extensions remain loaded from disk at runtime.</li>
+        <li>Currently links the basic TCP HTTP client and default platform UI backend (use the interpreter build for <code>MELODY_CURL</code> or Linux GTK 3).</li>
+      </ul>
+
+      <h2 id="export-c">3. Freestanding C ABI, WebAssembly &amp; Mobile</h2>
+      <p>
+        <code>melody export-c &lt;file.mdy&gt;</code> emits freestanding C functions prefixed with <code>mdy_</code> for scalar numeric/boolean libraries (<code>I</code> = <code>long long</code>, <code>double</code>, <code>int</code>). Functions take and return scalar values by value with no runtime or heap dependency:
+      </p>
+      <ul>
+        <li><strong>C &amp; WebAssembly (<code>tools/targets.py</code>):</strong> Generates <code>build/interop/&lt;name&gt;.c</code>, <code>.h</code>, native shared library (<code>.dll</code> / <code>.so</code>), and <code>wasm32-freestanding</code> module (<code>.wasm</code> via Zig), and verifies C and Node.js callers.</li>
+        <li><strong>Mobile Targets (<code>tools/mobile.ps1</code>):</strong> Uses Android NDK Clang and Zig to produce <code>build/mobile/lib&lt;name&gt;.so</code> (<code>aarch64-linux-android24</code>), Apple <code>aarch64-ios</code> / <code>aarch64-macos</code> object files, and a C header.</li>
+      </ul>
+
+      <h2 id="c-plugins">4. Native C Extension ABI (<code>src/core/melody_plugin.h</code>)</h2>
+      <p>
+        Compiled shared libraries with extension <code>.mdyext</code> export <code>MDY_EXPORT Value* melody_plugin_v1(const MelodyAPI* host)</code>. The host table (version <code>1</code>, verified against <code>sizeof(Value)</code>) exposes constructors (<code>null_value</code>, <code>boolean</code>, <code>integer</code>, <code>floating</code>, <code>string</code>, <code>bytes</code>, <code>list</code>, <code>dict</code>, <code>function</code>, <code>handle</code>), mutators (<code>append</code>, <code>set</code>), and <code>error</code>. Loaded modules remain resident for process lifetime (max 64) so live handle <code>drop</code> finalizers remain valid until GC sweeps them.
+      </p>
+      <p>See <code>platform/tensor/tensor.c</code> for the reference dense row-major matrix extension supporting vectorized CPU and optional CUDA NVRTC kernels.</p>
+
+      <h2 id="package-manager">5. Package Manager &amp; Offline Lockfiles</h2>
+
+      <h3 id="git-pm">Built-in GitHub Package Manager (<code>src/pm/pm.c</code>)</h3>
+      <ul>
+        <li><code>melody init</code> — creates <code>melody.json</code>, creates <code>melody_modules/</code>, and adds <code>melody_modules/</code> to <code>.gitignore</code>.</li>
+        <li><code>melody install github:user/repo[@version]</code> — clones via <code>git clone --depth 1</code> (falling back to <code>curl</code> GitHub archive zip + <code>tar</code>/<code>unzip</code>) into <code>melody_modules/&lt;repo&gt;</code> and updates <code>melody.json</code>.</li>
+        <li><code>melody install</code> — installs all missing dependencies listed in <code>melody.json</code>.</li>
+        <li><code>melody uninstall &lt;name&gt;</code> — removes <code>melody_modules/&lt;name&gt;</code> and updates <code>melody.json</code>.</li>
+      </ul>
+
+      <h3 id="offline-lock">Offline Registry Resolver &amp; SHA-256 Lock Verifier</h3>
+      <p>
+        For deterministic offline/vendored projects (like <code>examples/offline/</code>), Melody includes pure-Melody tools using <code>lib/versions.mdy</code>:
+      </p>
+      <pre><code class="language-powershell"># 1. Resolve transitive requires from a local JSON registry into a fresh directory:
+.\build\melody.exe tools/resolve.mdy --index examples/registry.json --manifest examples/offline/melody.json --out build/resolved
+
+# 2. Generate a SHA-256 lockfile (melody.lock/1) after reviewing vendored files:
+.\build\melody.exe tools/packages.mdy --project build/resolved --lock
+
+# 3. Verify that manifests and .mdy files have not changed (CRLF-normalized SHA-256):
+.\build\melody.exe tools/packages.mdy --project build/resolved</code></pre>
+
+      <h3 id="release-archives">Portable Distribution Packagers</h3>
+      <ul>
+        <li><strong>Windows:</strong> <code>.\tools\package.ps1</code> builds a static-winpthread binary and creates <code>build/Melody-windows.zip</code> (including <code>lib/</code>, selected examples, and <code>Draft.cmd</code>) plus <code>build/melody.vsix</code>.</li>
+        <li><strong>Linux:</strong> <code>sh tools/package-linux.sh</code> bundles <code>build/melody</code>, <code>lib/</code>, examples, and a <code>Draft</code> launcher into <code>build/Melody-linux.tar.gz</code>.</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

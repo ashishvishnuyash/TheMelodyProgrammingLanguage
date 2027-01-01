@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Melody · WebAssembly</title>
+<style>
+body{background:#f4f4ed;color:#175942;max-width:640px;margin:10vh auto;padding:24px;font:22px system-ui}h1{font:54px Georgia}input,output{font:inherit;color:inherit}input{max-width:150px;padding:8px;border-radius:8px;border:1px solid}output{display:block;margin-top:24px}
+</style>
+<h1>Melody in the browser</h1>
+<label>Words <input type="number" min="0" max="10000000" value="201" id="count"></label>
+<output id="answer">Loading WebAssembly…</output>
+<script>
+(async () => {
+  const result = document.getElementById("answer"), count = document.getElementById("count");
+  const bytes = await (await fetch("math.wasm")).arrayBuffer();
+  const {instance:{exports:api}} = await WebAssembly.instantiate(bytes);
+  count.oninput = () => {
+    if (!count.value || !count.checkValidity()) {result.value="Enter a whole number from 0 to 10,000,000.";return;}
+    result.value = api.mdy_reading_seconds(BigInt(count.value)) + " seconds · scale check " + api.mdy_scale(1.5,3);
+  };
+  count.oninput();
+})().catch(() => document.getElementById("answer").value="Could not load math.wasm");
+</script></html>

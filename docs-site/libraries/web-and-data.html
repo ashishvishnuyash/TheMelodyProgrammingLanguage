@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Web, SSR, ORM &amp; Data Libraries — Melody Libraries</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="libraries/web-and-data.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Melody Libraries / Web, SSR, ORM &amp; Data</div>
+      <h1>Web, SSR, ORM &amp; Data Libraries</h1>
+      <p class="lead">Pure-Melody standard libraries in <code>lib/</code> for HTTP servers, escaped HTML rendering, SQLite object mapping, CSV tables, statistics, and DataFrames.</p>
+
+      <h2 id="lib-web">1. <code>web</code> (<code>lib/web.mdy</code>) — Loopback HTTP Server &amp; Router</h2>
+      <p>Import with <code>let web = import("web")</code> or <code>import("lib/web.mdy")</code>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>web.serve(port, handler, limit)</code></td><td><code>int, fn, int</code></td><td>Binds to <code>127.0.0.1:port</code>, handles <code>limit</code> sequential connections (3 s socket timeout), parses requests up to 8 KiB headers and 16 KiB body, passes <code>req</code> to <code>handler(req)</code>, and sends response.</td></tr>
+            <tr><td><code>web.router(routes)</code></td><td><code>dict</code></td><td>Maps <code>{"/path": {"GET": fn, "POST": fn}}</code> to a handler; automatically returns <code>404</code> or <code>405</code>.</td></tr>
+            <tr><td><code>web.response(status, mime, body)</code></td><td><code>int, string, string</code></td><td>Constructs a response dict. Allowed status codes: <code>200</code>, <code>400</code>, <code>404</code>, <code>405</code>, <code>500</code>.</td></tr>
+            <tr><td><code>web.html(page)</code> / <code>web.json(data)</code></td><td><code>string</code> / <code>Value</code></td><td>Shorthand for <code>200</code> <code>text/html</code> or JSON-stringified <code>application/json</code> responses (sent with <code>Cache-Control: no-store</code> and <code>X-Content-Type-Options: nosniff</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The request dict passed to handlers contains: <code>{"method": str, "path": str, "headers": dict, "body": str}</code> (header names lowercased; query string stripped from <code>path</code>).</p>
+
+      <h2 id="lib-site">2. <code>site</code> (<code>lib/site.mdy</code>) — HTML Components, Charts &amp; Middleware</h2>
+      <p>Import with <code>let site = import("site")</code>. Generates strictly escaped HTML so untrusted strings cannot inject markup.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>site.escape(value)</code></td><td><code>Value</code></td><td>Escapes <code>&amp;</code>, <code>&lt;</code>, <code>&gt;</code>, <code>"</code>, and <code>'</code> in <code>str(value)</code>.</td></tr>
+            <tr><td><code>site.element(tag, children)</code></td><td><code>string, list</code></td><td>Builds an element node. Allowed tags: <code>main</code>, <code>section</code>, <code>article</code>, <code>p</code>, <code>h1</code>, <code>h2</code>, <code>strong</code>, <code>span</code>.</td></tr>
+            <tr><td><code>site.bars(labels, numbers)</code></td><td><code>list, list</code></td><td>Creates a responsive horizontal CSS bar-chart node from non-negative numeric values.</td></tr>
+            <tr><td><code>site.render(node)</code></td><td><code>dict | Value</code></td><td>Recursively renders element/chart nodes to escaped HTML strings.</td></tr>
+            <tr><td><code>site.page(title, body)</code></td><td><code>string, dict</code></td><td>Wraps rendered <code>body</code> in a full HTML5 document with built-in responsive editorial CSS.</td></tr>
+            <tr><td><code>site.middleware(handler, before, after)</code></td><td><code>fn, fn, fn</code></td><td>Wraps a <code>web</code> route handler: calls <code>before(req)</code> (short-circuits if non-null), else <code>handler(req)</code>, then returns <code>after(req, reply)</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="lib-orm">3. <code>orm</code> (<code>lib/orm.mdy</code>) — SQLite Table Mapper</h2>
+      <p>Import with <code>let orm = import("orm")</code>. Maps a validated schema dict onto a SQLite table using parameterized queries.</p>
+      <div class="api-card">
+        <div class="api-sig"><code class="sig-name">orm.model(conn, table_name: string, schema: dict)</code><span class="api-ret">returns model dict</span></div>
+        <p>Creates <code>table_name</code> if needed with <code>id INTEGER PRIMARY KEY</code> plus each column in <code>schema</code> (column types must be <code>"TEXT"</code>, <code>"INTEGER"</code>, <code>"REAL"</code>, or <code>"BLOB"</code>; identifiers must match <code>[A-Za-z0-9_]+</code> and cannot be <code>"id"</code>).</p>
+      </div>
+      <ul>
+        <li><code>model.insert(row)</code> &rarr; inserts row values and returns new integer <code>id</code>.</li>
+        <li><code>model.all()</code> &rarr; returns all rows ordered by <code>id</code>.</li>
+        <li><code>model.find(id: int)</code> &rarr; returns matching row dict or <code>null</code>.</li>
+        <li><code>model.update(id: int, row)</code> &rarr; updates all schema fields for row <code>id</code>.</li>
+        <li><code>model.remove(id: int)</code> &rarr; deletes row by <code>id</code>.</li>
+      </ul>
+
+      <h2 id="lib-data">4. <code>data</code> (<code>lib/data.mdy</code>) — Descriptive Statistics</h2>
+      <ul>
+        <li><code>data.summary(values: list)</code> &rarr; computes Welford single-pass stats on a non-empty numeric list, returning <code>{"count": int, "mean": float, "variance": float, "min": num, "max": num}</code> (population variance <code>m2 / n</code>).</li>
+        <li><code>data.column(rows: list, key)</code> &rarr; extracts <code>row[key]</code> from each dict in <code>rows</code>.</li>
+      </ul>
+
+      <h2 id="lib-table">5. <code>table</code> (<code>lib/table.mdy</code>) — CSV Parsing &amp; Tabular Utilities</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>table.parse_csv(source)</code></td><td><code>string</code></td><td>Parses RFC-style CSV (handles <code>\r\n</code>, quoted commas, and escaped <code>""</code> quotes). Requires unique non-empty header names; empty cells become <code>null</code>. Returns list of dicts.</td></tr>
+            <tr><td><code>table.read_csv(path)</code></td><td><code>string</code></td><td>Reads file via <code>file.read(path)</code> and parses CSV.</td></tr>
+            <tr><td><code>table.where(rows, predicate)</code></td><td><code>list, fn</code></td><td>Filters rows where <code>predicate(row)</code> is truthy.</td></tr>
+            <tr><td><code>table.group_by(rows, key)</code></td><td><code>list, string</code></td><td>Groups rows into <code>{value: [rows...]}</code>.</td></tr>
+            <tr><td><code>table.numeric(rows, names)</code></td><td><code>list, list</code></td><td>Converts named columns into a 2D list of floats (errors on missing or <code>null</code> cells).</td></tr>
+            <tr><td><code>table.column(rows, key)</code></td><td><code>list, string</code></td><td>Extracts column values across rows.</td></tr>
+            <tr><td><code>table.describe(rows, name)</code></td><td><code>list, string</code></td><td>Converts non-null values to <code>float</code>, computes <code>data.summary</code>, and adds <code>"missing"</code> count.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="lib-frame">6. <code>frame</code> (<code>lib/frame.mdy</code>) — Relational DataFrames</h2>
+      <p>Import with <code>let frame = import("frame")</code>.</p>
+      <ul>
+        <li><code>frame.from_rows(records: list)</code> / <code>frame.csv(path)</code> &rarr; returns a DataFrame view dict exposing <code>.rows</code> and chaining methods:</li>
+        <li><code>df.select(columns: list)</code> &rarr; projects columns into a new frame.</li>
+        <li><code>df.where(predicate)</code> &rarr; filters rows into a new frame.</li>
+        <li><code>df.summarize(group: string, measure: string)</code> &rarr; groups by <code>group</code>, runs <code>table.describe(..., measure)</code>, adds <code>"group"</code> key, returns new frame.</li>
+        <li><code>df.join(right_frame, key: string)</code> &rarr; inner join on <code>key</code> (errors on colliding non-key column names).</li>
+        <li><code>df.column(name)</code> / <code>df.describe(name)</code> &rarr; column list or descriptive stats dict.</li>
+        <li><code>frame.correlation(x: list, y: list)</code> &rarr; computes Pearson correlation coefficient (errors if lengths differ or variance is zero).</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

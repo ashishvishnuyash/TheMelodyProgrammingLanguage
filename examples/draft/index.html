@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Draft · Melody</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light; --ink:#212e2b; --soft:#586760; --line:#cbd2ca; --green:#175942; }
+* {box-sizing:border-box}
+body {background:#f4f4ed;color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;margin:0}
+main {max-width:1120px;margin:auto;padding:0 5vw 44px}
+nav,header,.row,footer {display:flex;align-items:center;justify-content:space-between;gap:16px}
+nav {padding:26px 0;border-bottom:1px solid var(--line)}
+.brand {display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-1px;font-size:23px}
+svg {width:32px;height:32px;color:var(--green)}
+small,footer {font-size:14px;color:var(--soft)}
+header {padding:54px 0 28px;align-items:baseline;flex-wrap:wrap}
+h1,output {font:normal clamp(44px,6vw,72px)/1.04 Georgia,serif;letter-spacing:-.05em;margin:0}
+h1 em {color:var(--green)}
+button {background:none;border:0;font:inherit;font-size:14px;color:var(--green);cursor:pointer;padding:7px 0;font-weight:600}
+button:hover {text-decoration:underline}
+button:focus-visible,textarea:focus-visible {outline:2px solid #437d68;outline-offset:4px}
+section {display:grid;grid-template-columns:2.4fr 1fr;box-shadow:0 14px 35px #172a2109;border-radius:18px;overflow:hidden}
+article {background:#fffefa;padding:32px;display:flex;flex-direction:column;gap:20px}
+label,.metric {font:600 12px/1.5 "Segoe UI",sans-serif;letter-spacing:.13em;text-transform:uppercase}
+textarea {width:100%;background:none;border:0;resize:vertical;min-height:260px;flex:1;font:21px/1.75 Georgia,serif;color:inherit;padding:0}
+.status {min-height:30px;border-top:1px solid #e2e5dd;padding-top:14px}
+#status[data-error] {color:#992f22}
+aside {display:flex;flex-direction:column;justify-content:space-between;gap:20px;background:var(--green);color:#fbfff8;padding:34px}
+.metric {color:#c7e8d6}
+output {display:block;font-size:52px;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+aside>div+div {border-top:1px solid #ffffff35;padding-top:21px}
+footer {margin-top:24px;flex-wrap:wrap}
+@media(max-width:700px) {
+  header {padding:32px 0 22px}
+  section {grid-template-columns:1fr}
+  article {padding:20px}
+  aside {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:18px}
+  aside>div+div {border:0;padding:0}
+  output {font-size:clamp(22px,6vw,40px)}
+  .metric {font-size:10px;letter-spacing:.05em}
+  textarea {font-size:18px;min-height:230px}
+}
+</style>
+<main>
+  <nav>
+    <div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M4 14v6m8-15v22m8-17v14m8-11v5"/></svg>Melody</div>
+    <small>Local writing studio</small>
+  </nav>
+  <header><h1>Measure your <em>draft.</em></h1><button id="example">Load sample</button></header>
+  <section>
+    <article>
+      <div class="row"><label for="draft">Draft</label><button id="clear">Clear</button></div>
+      <textarea id="draft" placeholder="Type or paste a passage here…" spellcheck="true">The first program I ever wrote played a single note. It was a small sound, barely a second long, but it came from a machine that had been silent a moment earlier.
+
+That was enough to make me wonder what else it could do.</textarea>
+      <div class="row status"><small id="status" role="status">Measuring…</small><button id="copy">Copy text</button></div>
+    </article>
+    <aside aria-label="Draft measurements">
+      <div><span class="metric">Words</span><output id="words">—</output></div>
+      <div><span class="metric">Read time</span><output id="seconds">—</output></div>
+      <div><span class="metric">UTF-8 bytes</span><output id="bytes">—</output></div>
+    </aside>
+  </section>
+  <footer><span>Reading speed of 200 words per minute</span><span>Processed locally by Melody</span></footer>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const draft = byId('draft'), statusLine = byId('status'), sample = draft.value;
+let timer, version = 0;
+function update() {
+  const current = ++version, text = draft.value;
+  clearTimeout(timer);
+  statusLine.removeAttribute('data-error');
+  statusLine.textContent = 'Measuring…';
+  for (const id of ['words','seconds','bytes']) byId(id).value = '—';
+  timer = setTimeout(async () => {
+    if (new TextEncoder().encode(text).length > 16384) {
+      statusLine.dataset.error = 'true';
+      statusLine.textContent = 'Use up to 16,384 UTF-8 bytes.';
+      return;
+    }
+    try {
+      const res = await fetch('/api/metrics', {method:'POST',body:text});
+      if (!res.ok) throw Error();
+      const result = await res.json();
+      if (current !== version) return;
+      const s = result.seconds;
+      byId('words').value = result.words.toLocaleString();
+      byId('bytes').value = result.bytes.toLocaleString();
+      byId('seconds').value = s < 60 ? s+'s' : Math.floor(s/60)+'m '+s%60+'s';
+      statusLine.textContent = 'Up to date';
+    } catch {
+      if (current !== version) return;
+      statusLine.dataset.error = 'true';
+      statusLine.textContent = 'Check the local server and edit to retry.';
+    }
+  }, 350);
+}
+draft.oninput = update;
+byId('clear').onclick = () => { draft.value = ''; draft.focus(); update(); };
+byId('example').onclick = () => { draft.value = sample; update(); };
+byId('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(draft.value);
+    byId('copy').textContent = 'Copied';
+    setTimeout(() => byId('copy').textContent = 'Copy text', 1500);
+  } catch { draft.select(); statusLine.textContent = 'Press Ctrl+C or ⌘C to copy.'; }
+};
+update();
+</script>
+</html>

@@ -1,0 +1,38 @@
+# One logistic model per class. Labels can be strings or numbers.
+let gradient = import("./gradient.mdy")
+let mx = import("./matrix.mdy")
+fn fit(x, y, options) {
+    let classes = []
+    let seen = {}
+    for (label in y) {
+        assert(type(label) == "string" || type(label) == "int", "Use integer or string labels")
+        if (!seen.has(label)) {
+            seen[label] = true
+            classes.append(label)
+        }
+    }
+    assert(len(classes) >= 2, "Need at least two classes")
+    let models = []
+    for (label in classes) {
+        let binary = []
+        for (value in y) {
+            if (value == label) { binary.append(1) } else { binary.append(0) }
+        }
+        models.append(gradient.logistic(x, binary, options))
+    }
+    return {"classes": classes, "models": models}
+}
+fn predict(state, row) {
+    let best = null
+    let result = null
+    for (i = 0; i < len(state.models); i += 1) {
+        let model = state.models[i]
+        let score = mx.dot(model.weights, row) + model.bias
+        if (best == null || score > best) {
+            best = score
+            result = state.classes[i]
+        }
+    }
+    return result
+}
+return {"fit": fit, "predict": predict}

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Building Apps (Web, UI, Agent) — Melody Documentation</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="tutorials/building-apps.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Tutorials / Building Apps</div>
+      <h1>Building Apps: Web, Desktop UI &amp; Agents</h1>
+      <p class="lead">Share a single Melody library across a local web server, a native Win32/GTK desktop GUI, a SQLite-backed analytics dashboard, and a tool-calling AI agent.</p>
+
+      <h2 id="shared-library">1. One Library, Three Interfaces (Draft)</h2>
+      <p>
+        In <code>examples/draft/metrics.mdy</code>, a single module calculates word counts, UTF-8 byte lengths, and reading time at 200 words per minute (rounding up to the nearest second). A top-level <code>return { ... }</code> gives the library its own isolated namespace:
+      </p>
+      <pre><code class="language-melody"># examples/draft/metrics.mdy
+fn measure(text) {
+    let cleaned = text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    let words = 0
+    for (word in cleaned.split(" ")) {
+        if (word != "") { words += 1 }
+    }
+    let seconds = (words * 60 + 199) // 200
+    return {"words": words, "bytes": len(text), "seconds": seconds}
+}
+
+fn describe(text) {
+    let stats = measure(text)
+    return str(stats.words) + " words   /   " + str(stats.seconds) + " seconds to read   /   " + str(stats.bytes) + " bytes"
+}
+
+return {"measure": measure, "describe": describe}</code></pre>
+
+      <h2 id="web-app">2. Local Web App &amp; JSON API</h2>
+      <p>
+        <code>lib/web.mdy</code> builds a loopback HTTP/1.1 router on top of <code>import("net")</code>, <code>import("json")</code>, and <code>net.timeout</code> / <code>net.send_all</code>.
+        Here is <code>examples/draft/server.mdy</code> serving both an HTML studio page and a <code>POST /api/metrics</code> endpoint:
+      </p>
+      <pre><code class="language-melody">let web = import("lib/web.mdy")
+let metrics = import("examples/draft/metrics.mdy")
+let file = import("file")
+let cli = import("cli")
+let page = file.read("examples/draft/index.html")
+
+fn home(req) { return web.html(page) }
+fn measure(req) { return web.json(metrics.measure(req.body)) }
+
+let handle = web.router({
+    "/": {"GET": home},
+    "/api/metrics": {"POST": measure}
+})
+
+cli.option("--port", "Local port", 8787)
+cli.option("--limit", "Connections before exit", 200)
+let config = cli.parse()
+web.serve(config.port, handle, config.limit)</code></pre>
+      <p>Start the server from the repository root and test the API in a second terminal:</p>
+      <pre><code class="language-powershell">.\build\melody.exe run examples/draft/server.mdy
+# In a second terminal:
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8787/api/metrics -ContentType text/plain -Body "Hello Melody"
+# Expected: words = 2, bytes = 12, seconds = 1</code></pre>
+
+      <div class="callout warn">
+        <strong class="callout-title">Development Server Bounds</strong>
+        <code>web.serve()</code> binds to <code>127.0.0.1</code> only, handles one connection at a time with a 3000 ms socket timeout, rejects headers larger than 8 KiB or bodies larger than 16 KiB, rejects chunked/duplicate-Content-Length requests, and exits cleanly after <code>limit</code> requests. Use it for local development rather than production public traffic.
+      </div>
+
+      <h2 id="desktop-ui">3. Native Desktop GUI (Win32 &amp; GTK 3)</h2>
+      <p>
+        The <code>ui</code> module exposes a vertical single-window layout backed by Win32 controls on Windows and GTK 3 when built with <code>GTK=1</code> on Linux.
+        <code>examples/draft/desktop.mdy</code> wires live timer updates, an accessible input box, a checkbox, a button, and a result label:
+      </p>
+      <pre><code class="language-melody">let ui = import("ui")
+let metrics = import("examples/draft/metrics.mdy")
+
+ui.window("Draft  /  Melody")
+ui.spacing(12)
+ui.label("Write or paste your draft below.")
+let editor = ui.input("A little language can go a long way.")
+ui.accessible(editor, "Draft text")
+let live = ui.checkbox("Update while typing")
+let analyze = ui.button("Measure draft")
+let output = ui.label(metrics.describe(ui.read(editor)))
+
+while (true) {
+    let event = ui.next()
+    if (event == null) { break }
+    if (event == live) {
+        if (ui.checked(live)) { ui.tick(250) } else { ui.tick(0) }
+    }
+    if (event == analyze || event == 0) {
+        ui.set(output, metrics.describe(ui.read(editor)))
+    }
+}
+ui.close()</code></pre>
+      <p>
+        Notice how <code>ui.tick(250)</code> triggers event <code>0</code> every 250 ms while checked, <code>ui.tick(0)</code> disables the timer, and closing the window makes <code>ui.next()</code> return <code>null</code>.
+      </p>
+
+      <h2 id="dashboard-app">4. SQLite, ORM, DataFrames &amp; SSR Dashboard</h2>
+      <p>
+        <code>examples/dashboard.mdy</code> combines four pure-Melody libraries (<code>orm</code>, <code>frame</code>, <code>site</code>, <code>web</code>) with embedded <code>sqlite</code> to query a database, aggregate by category, and render an HTML-escaped bar chart with middleware logging:
+      </p>
+      <pre><code class="language-melody">let site = import("site")
+let orm = import("orm")
+let db = import("sqlite")
+let frame = import("frame")
+let web = import("web")
+let cli = import("cli")
+
+cli.option("--port", "Local HTTP port", 8792)
+cli.option("--limit", "Number of connections", 100)
+let config = cli.parse()
+
+let conn = db.open(":memory:")
+let readings = orm.model(conn, "readings", {"area": "TEXT", "hours": "REAL"})
+for (row in [["Design", 12], ["Research", 23], ["Writing", 19], ["Design", 18], ["Writing", 15]]) {
+    readings.insert({"area": row[0], "hours": row[1]})
+}
+
+fn overview() { return frame.from_rows(readings.all()).summarize("area", "hours") }
+
+fn home(req) {
+    let report = overview()
+    let title = site.element("h1", ["Weekly focus"])
+    let description = site.element("p", ["Average hours per project, grouped by activity."])
+    let chart = site.bars(report.column("group"), report.column("mean"))
+    return web.html(site.page("Weekly focus", site.element("main", [title, description, chart])))
+}
+
+fn api(req) { return web.json(overview().rows) }
+fn before(req) { return null }
+fn after(req, response) { print(req.path, response.status); return response }
+
+let routes = web.router({"/": {"GET": home}, "/data": {"GET": api}})
+web.serve(config.port, site.middleware(routes, before, after), config.limit)
+db.close(conn)</code></pre>
+
+      <h2 id="ai-agent">5. Tool-Calling Agents &amp; Side-Effect Approval</h2>
+      <p>
+        <code>lib/agent.mdy</code> implements a bounded 4-step planner loop. A planner function receives <code>(goal, tool_names, history)</code> and returns either <code>{"tool": name, "input": value}</code> or <code>{"answer": text}</code>. Unknown tools raise an error, and tools marked <code>{"run": fn, "side_effect": true}</code> require explicit approval via <code>agent.run_approved</code>:
+      </p>
+      <pre><code class="language-melody">let agent = import("agent")
+let metrics = import("examples/draft/metrics.mdy")
+
+fn measure_draft(payload) {
+    return metrics.measure(payload)
+}
+
+fn scripted_planner(goal, names, history) {
+    if (len(history) == 0) {
+        return {"tool": "measure_draft", "input": "A short draft"}
+    }
+    let stats = history[0].result
+    return {"answer": "Words: " + str(stats.words) + ", seconds: " + str(stats.seconds)}
+}
+
+print(agent.run(scripted_planner, {"measure_draft": measure_draft}, "Measure draft"))</code></pre>
+      <p>
+        To connect to a local Ollama server (<code>http://127.0.0.1:11434/api/generate</code> with JSON mode), swap the planner for <code>agent.ollama(model, port)</code>, or stream tokens with <code>agent.ollama_stream(model, port, on_chunk, timeout_ms)</code> (requires a libcurl build; returning <code>false</code> from <code>on_chunk</code> cancels generation):
+      </p>
+      <pre><code class="language-powershell">.\build\melody.exe run examples/draft/agent.mdy --text "A short draft"
+.\build\melody.exe run examples/draft/agent.mdy --model &lt;installed-model-name&gt;</code></pre>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

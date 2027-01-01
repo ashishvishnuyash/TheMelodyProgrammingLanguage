@@ -222,8 +222,7 @@ int pm_init(void) {
 
     /* Build manifest */
     memset(&m, 0, sizeof(Manifest));
-    strncpy(m.name, dir_name, MAX_NAME - 1);
-    m.name[MAX_NAME - 1] = '\0';
+    snprintf(m.name, sizeof m.name, "%.*s", MAX_NAME - 1, dir_name);
     strncpy(m.version, "0.1.0", sizeof(m.version) - 1);
     m.version[sizeof(m.version) - 1] = '\0';
     m.dep_count = 0;

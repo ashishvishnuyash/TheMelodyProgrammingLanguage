@@ -1,11 +1,13 @@
 #include "parser.h"
 #include "value.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* ========== Parser State ========== */
 
+static _Thread_local const char* source_name;
 static Token* current(Parser* p) { return &p->tokens[p->pos]; }
 static Token* peek_tok(Parser* p) {
     if (p->pos + 1 < p->count) return &p->tokens[p->pos + 1];
@@ -28,8 +30,8 @@ static int match(Parser* p, TokenType t) {
 
 static Token* expect(Parser* p, TokenType t) {
     if (check(p, t)) return advance(p);
-    fprintf(stderr, "Error at line %d: Expected '%s', got '%s'\n",
-            current_line(p), token_type_name(t),
+    fprintf(stderr, "%s:%d:%d: Expected '%s', got '%s'\n",
+            source_name ? source_name : "<input>", current_line(p), current(p)->col, token_type_name(t),
             current(p)->value ? current(p)->value : token_type_name(current(p)->type));
     exit(EXIT_FAILURE);
     return NULL;
@@ -40,6 +42,8 @@ static Token* expect(Parser* p, TokenType t) {
 static ASTNode* node_alloc(NodeType type, int line) {
     ASTNode* n = (ASTNode*)calloc(1, sizeof(ASTNode));
     n->type = type;
+    n->file = source_name;
+    n->col = 1;
     n->line = line;
     return n;
 }
@@ -264,7 +268,13 @@ static ASTNode* parse_primary(Parser* p) {
 
     if (check(p, TOK_INT)) {
         Token* t = advance(p);
-        return node_int(line, strtoll(t->value, NULL, 10));
+        errno = 0;
+        long long value = strtoll(t->value, NULL, 10);
+        if (errno == ERANGE) {
+            fprintf(stderr, "Error at line %d: Integer literal out of range\n", line);
+            exit(EXIT_FAILURE);
+        }
+        return node_int(line, value);
     }
     if (check(p, TOK_FLOAT)) {
         Token* t = advance(p);
@@ -353,6 +363,7 @@ static ASTNode* parse_primary(Parser* p) {
 
 /* 14. Postfix: function calls, indexing, method calls */
 static ASTNode* parse_postfix(Parser* p) {
+    int column = current(p)->col;
     ASTNode* expr = parse_primary(p);
 
     while (1) {
@@ -409,6 +420,7 @@ static ASTNode* parse_postfix(Parser* p) {
         break;
     }
 
+    expr->col = column;
     return expr;
 }
 
@@ -576,20 +588,47 @@ static int is_func_def(Parser* p) {
 /* Parse function parameters and body: (a, b) { ... } */
 static ASTNode* parse_func_body(Parser* p, const char* name) {
     int line = current_line(p);
+    const char* generic=NULL;
+    if (match(p,TOK_LT)) {
+        generic=expect(p,TOK_IDENTIFIER)->value;
+        expect(p,TOK_GT);
+    }
     expect(p, TOK_LPAREN);
 
     char** params = NULL;
+    char** types = NULL;
     int pc = 0, pcap = 0;
     if (!check(p, TOK_RPAREN)) {
         do {
             Token* t = expect(p, TOK_IDENTIFIER);
             if (pc >= pcap) { pcap = pcap ? pcap * 2 : 8; params = (char**)realloc(params, sizeof(char*) * pcap); }
+            types = realloc(types, sizeof(char*) * (pc + 1));
+            types[pc] = match(p, TOK_COLON) ? melody_strdup(expect(p, TOK_IDENTIFIER)->value) : NULL;
             params[pc++] = melody_strdup(t->value);
         } while (match(p, TOK_COMMA));
     }
     expect(p, TOK_RPAREN);
 
+    char* result = match(p, TOK_COLON) ? melody_strdup(expect(p, TOK_IDENTIFIER)->value) : NULL;
     ASTNode* body = parse_block(p);
+    if (generic) {
+        int used=0;
+        for (int i=0;i<=pc;i++) {
+            char** t=i==pc ? &result : &types[i];
+            if (*t && !strcmp(*t,generic)) {
+                free(*t);
+                *t=melody_strdup("@type");
+                if (i<pc) used=1;
+            }
+        }
+        if (!used) {
+            fprintf(stderr,"Generic %s must occur in a parameter at line %d\n",generic,line);
+            exit(EXIT_FAILURE);
+        }
+    }
+    body->annotation = result;
+    body->param_types = types;
+    body->type_count = pc;
     return node_func_def(line, name, params, pc, body);
 }
 
@@ -606,7 +645,9 @@ static ASTNode* parse_assignment(Parser* p) {
             int save = p->pos;
             advance(p); /* consume '=' */
             if (is_func_def(p)) {
-                return parse_func_body(p, left->data.identifier);
+                ASTNode* fn = parse_func_body(p, left->data.identifier);
+                ast_free(left);
+                return fn;
             }
             /* Not a func def, restore and parse as normal assignment */
             p->pos = save;
@@ -616,8 +657,10 @@ static ASTNode* parse_assignment(Parser* p) {
         if (left->type == NODE_INDEX) {
             advance(p); /* consume '=' */
             ASTNode* val = parse_expression(p);
-            return node_index_assign(line, left->data.index.object,
+            ASTNode* result = node_index_assign(line, left->data.index.object,
                                      left->data.index.index, val);
+            free(left);
+            return result;
         }
 
         if (left->type == NODE_IDENTIFIER) {
@@ -760,13 +803,15 @@ static ASTNode* parse_return_stmt(Parser* p) {
 }
 
 static ASTNode* parse_import_stmt(Parser* p) {
-    int line = current_line(p);
+    int line = current_line(p), col = current(p)->col;
     advance(p); /* consume 'import' */
     expect(p, TOK_LPAREN);
     ASTNode* path = parse_expression(p);
     expect(p, TOK_RPAREN);
     match(p, TOK_SEMICOLON);
-    return node_import(line, path);
+    ASTNode* result = node_import(line, path);
+    result->col = col;
+    return result;
 }
 
 static ASTNode* parse_del_stmt(Parser* p) {
@@ -834,8 +879,25 @@ static ASTNode* parse_class_def(Parser* p) {
     return node_class_def(line, name->value, superclass, method_names, method_bodies, count);
 }
 
+#include "declarations.inc"
+
 /* Statement dispatcher */
 static ASTNode* parse_statement(Parser* p) {
+    if (peek_tok(p)->type==TOK_IDENTIFIER && (word(p,"enum") || word(p,"interface"))) return parse_schema(p);
+    if (is_match_statement(p)) return parse_match(p);
+    /* Contextual keyword so existing code may still use let as a name. */
+    if (check(p, TOK_IDENTIFIER) && strcmp(current(p)->value, "let") == 0 &&
+        peek_tok(p)->type == TOK_IDENTIFIER) {
+        int line = advance(p)->line;
+        ASTNode* target = node_identifier(line, advance(p)->value);
+        char* annotation = match(p, TOK_COLON) ? melody_strdup(expect(p, TOK_IDENTIFIER)->value) : NULL;
+        expect(p, TOK_ASSIGN);
+        ASTNode* decl = node_assign(line, target, parse_expression(p));
+        decl->annotation = annotation;
+        decl->data.assign.local = 1;
+        match(p, TOK_SEMICOLON);
+        return decl;
+    }
     /* Block statements (no trailing semicolon needed) */
     if (check(p, TOK_IF))       return parse_if_stmt(p);
     if (check(p, TOK_WHILE))    return parse_while_stmt(p);
@@ -898,7 +960,19 @@ ASTNode* parse(Token* tokens, int token_count) {
     return prog;
 }
 
+ASTNode* parse_file(Token* tokens, int count, const char* file) {
+    source_name = file;
+    ASTNode* program = parse(tokens, count);
+    source_name = NULL;
+    return program;
+}
+
 void ast_free(ASTNode* node) {
+    if (node) {
+        free(node->annotation);
+        for (int i = 0; i < node->type_count; i++) free(node->param_types[i]);
+        free(node->param_types);
+    }
     if (!node) return;
 
     switch (node->type) {

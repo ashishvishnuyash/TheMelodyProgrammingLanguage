@@ -1,0 +1,16 @@
+let agent = import("agent")
+fn test_approval() {
+    let calls = []
+    fn plan(goal, tools, history) {
+        if (len(history) > 0) { return {"answer": history[0].result} }
+        return {"tool":"edit","input":{"text":"one"}}
+    }
+    fn edit(payload) { calls.append(payload.text) return payload.text }
+    fn allow(name, payload) { return name == "edit" && payload.text == "one" }
+    let tools = {"edit":{"run":edit,"side_effect":true}}
+    let denied = false
+    try { agent.run(plan, tools, "") } catch (err) { denied = err == "Tool approval denied" }
+    assert(denied && len(calls) == 0)
+    assert(agent.run_approved(plan,tools,"",allow) == "one")
+    assert(calls == ["one"])
+}

@@ -107,7 +107,7 @@ static Value* builtin_regex_split(Value** args, int argc) {
 }
 
 Value* create_regex_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "match",   builtin_regex_match,   2, 2);
@@ -115,6 +115,6 @@ Value* create_regex_module(void) {
     module_add_fn(mod, "findall", builtin_regex_findall, 2, 2);
     module_add_fn(mod, "replace", builtin_regex_replace, 3, 3);
     module_add_fn(mod, "split",   builtin_regex_split,   2, 2);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

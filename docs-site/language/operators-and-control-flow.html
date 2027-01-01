@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operators &amp; Control Flow — Melody Language Reference</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="language/operators-and-control-flow.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Language Reference / Operators &amp; Control Flow</div>
+      <h1>Operators &amp; Control Flow</h1>
+      <p class="lead">Complete operator precedence, arithmetic promotion rules, string/list operations, conditional branching, loops, <code>match</code>, and <code>del</code>.</p>
+
+      <h2 id="precedence">1. Operator Precedence (Highest to Lowest)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Level</th>
+              <th>Operators</th>
+              <th>Associativity</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>15 (Primary)</td><td>Literals, identifiers, <code>(expr)</code>, <code>[list]</code>, <code>{dict}</code>, <code>import(...)</code>, <code>(params) { ... }</code></td><td>—</td><td>Highest binding</td></tr>
+            <tr><td>14 (Postfix)</td><td><code>f(args)</code>, <code>a[idx]</code>, <code>obj.method(args)</code>, <code>obj.prop</code></td><td>Left</td><td><code>obj.prop</code> lowers to <code>obj["prop"]</code></td></tr>
+            <tr><td>13 (Unary)</td><td><code>-</code>, <code>+</code>, <code>!</code> / <code>not</code>, <code>~</code></td><td>Right</td><td><code>~</code> requires <code>int</code>; <code>!</code> returns <code>bool</code></td></tr>
+            <tr><td>12 (Exponent)</td><td><code>**</code></td><td><strong>Right</strong></td><td><code>2 ** 3 ** 2</code> = <code>512</code></td></tr>
+            <tr><td>11 (Multiplicative)</td><td><code>*</code>, <code>/</code>, <code>%</code>, <code>//</code></td><td>Left</td><td>Includes <code>string * int</code></td></tr>
+            <tr><td>10 (Additive)</td><td><code>+</code>, <code>-</code></td><td>Left</td><td>Includes string concatenation &amp; <code>list + list</code></td></tr>
+            <tr><td>9 (Shift)</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td><td>Left</td><td><code>int</code> operands only</td></tr>
+            <tr><td>8 (Relational)</td><td><code>&lt;</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&gt;=</code></td><td>Left</td><td>Numeric operands only; returns <code>bool</code></td></tr>
+            <tr><td>7 (Equality)</td><td><code>==</code>, <code>!=</code></td><td>Left</td><td>Works on all types; returns <code>bool</code></td></tr>
+            <tr><td>6 (Bitwise AND)</td><td><code>&amp;</code></td><td>Left</td><td><code>int</code> operands only</td></tr>
+            <tr><td>5 (Bitwise XOR)</td><td><code>^</code></td><td>Left</td><td><code>int</code> operands only</td></tr>
+            <tr><td>4 (Bitwise OR)</td><td><code>|</code></td><td>Left</td><td><code>int</code> operands only</td></tr>
+            <tr><td>3 (Logical AND)</td><td><code>&amp;&amp;</code> / <code>and</code></td><td>Left</td><td>Short-circuits; always returns <code>bool</code></td></tr>
+            <tr><td>2 (Logical OR)</td><td><code>||</code> / <code>or</code></td><td>Left</td><td>Short-circuits; always returns <code>bool</code></td></tr>
+            <tr><td>1 (Assignment)</td><td><code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code></td><td>Right</td><td>Also <code>name = (params) { ... }</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="operator-semantics">2. Operator Semantics &amp; Edge Cases</h2>
+      <ul>
+        <li><strong>Integer vs Float Division:</strong> If either operand is <code>float</code>, both promote to <code>double</code> and return <code>float</code> (<code>/</code> divides, <code>//</code> computes <code>floor(a / b)</code>, <code>%</code> computes <code>fmod(a, b)</code>). If both are <code>int</code>, both <code>/</code> and <code>//</code> compute truncating C integer division <code>a / b</code> (<code>-7 / 3 == -2</code>), and <code>**</code> returns <code>(long long)pow(a, b)</code>. Division/modulo by zero or <code>LLONG_MIN / -1</code> raises a runtime error.</li>
+        <li><strong>String Operators:</strong> <code>string + any</code> converts the right-hand side via <code>str()</code> and concatenates (<code>"v" + 1</code> yields <code>"v1"</code>; note <code>1 + "v"</code> is not allowed). <code>string * int</code> repeats the string <code>n</code> times (returns <code>""</code> for <code>n &lt;= 0</code>).</li>
+        <li><strong>List Concatenation:</strong> <code>list + list</code> returns a new shallow list combining elements of both lists.</li>
+        <li><strong>Compound Assignment:</strong> <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code> work on numeric variables; <code>+=</code> also works on <code>string</code> variables (auto-stringifying the right-hand side). Target must be an existing variable (not an index expression like <code>a[0] += 1</code>).</li>
+        <li><strong>Indexing:</strong> Lists, strings, and <code>bytes</code> accept negative integer indices (e.g. <code>a[-1]</code> adds <code>len(a)</code>) and raise an error if out of bounds. String indexing returns a 1-byte string. <code>bytes</code> indexing returns/accepts an <code>int</code> in <code>0..255</code>.</li>
+        <li><strong>Deletion (<code>del</code>):</strong> <code>del dict[key]</code> removes a dictionary key (no-op if absent). <code>del list[index]</code> removes element at a non-negative index.</li>
+      </ul>
+
+      <h2 id="conditionals">3. Conditionals (<code>if</code> / <code>elif</code> / <code>else</code>)</h2>
+      <p>Both <code>elif (...)</code> and <code>else if (...)</code> are supported:</p>
+      <pre><code class="language-melody">if (n &lt; 0) {
+    print("negative")
+} elif (n == 0) {
+    print("zero")
+} else if (n &lt; 10) {
+    print("small")
+} else {
+    print("large")
+}</code></pre>
+
+      <h2 id="loops">4. Loops (<code>while</code>, <code>for</code>, <code>for-in</code>)</h2>
+      <pre><code class="language-melody"># while loop
+let i = 0
+while (i &lt; 5) {
+    i += 1
+    if (i == 3) { continue }
+    if (i == 5) { break }
+    print(i)
+}
+
+# C-style for loop (requires semicolons)
+for (j = 0; j &lt; 3; j += 1) {
+    print(j)
+}
+
+# for-in supports lists, strings (1-byte chars), and dict keys:
+for (ch in "abc") { print(ch) }
+for (k in {"x": 1, "y": 2}) { print(k) }</code></pre>
+      <div class="callout">
+        <strong class="callout-title">Note on <code>for-in</code> Iterables</strong>
+        <code>for-in</code> iterates over <code>list</code> items, <code>string</code> single-byte characters, and <code>dict</code> keys. Iterating directly over <code>bytes</code> is not supported (use <code>for (i in range(len(b)))</code>).
+      </div>
+
+      <h2 id="match-statement">5. Pattern Matching (<code>match</code>)</h2>
+      <p>
+        <code>match</code> evaluates its subject expression exactly once, then tests each <code>case</code> expression sequentially using <code>==</code> equality until one matches, or runs the optional <code>else</code> block:
+      </p>
+      <pre><code class="language-melody">match (status) {
+    case 200 { print("OK") }
+    case 404 { print("Not Found") }
+    else { print("Other status:", status) }
+}</code></pre>
+      <p>Note that <code>case</code> bodies do not fall through, and <code>case</code> patterns can be arbitrary expressions (enum tags, literals, variables).</p>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

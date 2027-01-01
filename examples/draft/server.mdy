@@ -1,0 +1,14 @@
+let web = import("lib/web.mdy")
+let metrics = import("examples/draft/metrics.mdy")
+let file = import("file")
+let cli = import("cli")
+let page = file.read("examples/draft/index.html")
+
+fn home(req) { return web.html(page) }
+fn measure(req) { return web.json(metrics.measure(req.body)) }
+let handle = web.router({"/": {"GET": home}, "/api/metrics": {"POST": measure}})
+
+cli.option("--port", "Local port", 8787)
+cli.option("--limit", "Connections before exit", 200)
+let config = cli.parse()
+web.serve(config.port, handle, config.limit)

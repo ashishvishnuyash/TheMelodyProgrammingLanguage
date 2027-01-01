@@ -160,7 +160,7 @@ static Value* builtin_os_listdir(Value** args, int argc) {
 /* ========== Module Creation ========== */
 
 Value* create_os_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
 
     Value* mod = value_new_dict();
@@ -176,6 +176,6 @@ Value* create_os_module(void) {
     module_add_fn(mod, "remove",   builtin_os_remove,   1, 1);
     module_add_fn(mod, "listdir",  builtin_os_listdir,  1, 1);
 
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

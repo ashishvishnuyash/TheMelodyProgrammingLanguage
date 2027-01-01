@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting Started &amp; REPL — Melody Documentation</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="tutorials/getting-started.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Tutorials / Getting Started &amp; REPL</div>
+      <h1>Getting Started &amp; REPL</h1>
+      <p class="lead">Build Melody from its C11 sources in seconds, run your first <code>.mdy</code> file, and explore the interactive REPL.</p>
+
+      <h2 id="prerequisites">Prerequisites</h2>
+      <p>
+        Melody is written in C11 and compiles with zero third-party downloads for the core language, standard library, and bundled SQLite 3 engine:
+      </p>
+      <ul>
+        <li><strong>Windows:</strong> PowerShell with a MinGW-w64 GCC toolchain on <code>PATH</code>.</li>
+        <li><strong>Linux / macOS:</strong> <code>gcc</code> and <code>make</code> (with standard POSIX pthreads and math libraries).</li>
+        <li><strong>Optional tools:</strong> Zig (or <code>build/toolchain/ziglang/zig.exe</code>) for <code>--llvm</code> and WebAssembly exports; Python 3 and Node.js for optional interop/test scripts; CUDA Toolkit for GPU matrix kernels.</li>
+      </ul>
+
+      <h2 id="building-from-source">Building from Source</h2>
+      <div class="tabs">
+        <div class="tab-bar">
+          <button class="tab-btn active" type="button">Windows (PowerShell)</button>
+          <button class="tab-btn" type="button">Linux / macOS (Make)</button>
+        </div>
+        <div class="tab-panel active">
+          <pre><code class="language-powershell"># From the repository root:
+.\build.bat
+
+# Verify the binary
+.\build\melody.exe version
+.\build\melody.exe help</code></pre>
+        </div>
+        <div class="tab-panel">
+          <pre><code class="language-bash"># From the repository root:
+make
+
+# Verify the binary
+./build/melody version
+./build/melody help</code></pre>
+        </div>
+      </div>
+      <p>
+        On Windows, <code>build.bat</code> creates <code>build\obj\sqlite3.o</code> and links <code>build\melody.exe</code> against Winsock (<code>ws2_32</code>), Win32 GUI/COM (<code>user32</code>, <code>gdi32</code>, <code>ole32</code>), and static <code>winpthread</code>.
+        On Linux, <code>make</code> compiles <code>build/melody</code> with <code>-std=c11 -O2 -fwrapv</code>.
+      </p>
+
+      <h3 id="optional-backends">Optional HTTPS (libcurl) &amp; Linux GTK 3</h3>
+      <p>
+        The plain build includes raw TCP HTTP (<code>http://</code>), Win32 desktop UI (on Windows), SQLite, and all offline ML examples. To enable verified HTTPS, async HTTP worker pools, line streaming, WebSockets, or Linux desktop windows:
+      </p>
+      <ul>
+        <li><strong>Windows HTTPS &amp; WebSockets:</strong> Run <code>.\tools\setup-curl.ps1</code> first. It downloads and SHA-256-verifies <code>curl-8.24.0_5-win64-mingw</code> into <code>build\curl\</code>. When you run <code>.\build.bat</code> afterward, it automatically detects <code>build\curl\lib\libcurl.dll.a</code>, defines <code>-DMELODY_CURL</code>, and copies <code>libcurl-x64.dll</code> into <code>build\</code>.</li>
+        <li><strong>Linux HTTPS &amp; GTK 3 UI:</strong> Pass flags to <code>make</code> after cleaning objects (<code>make clean</code>) whenever flags change:
+          <pre><code class="language-bash">make clean
+make CURL=1 GTK=1</code></pre>
+          <code>CURL=1</code> requires <code>libcurl</code> 7.85+ (<code>7.86+</code> for WebSockets) with pthreads; <code>GTK=1</code> requires GTK 3 development headers and <code>pkg-config</code>.
+        </li>
+      </ul>
+
+      <div class="callout">
+        <strong class="callout-title">Working Directory &amp; Imports</strong>
+        Run examples from the repository root so bare imports like <code>import("ml")</code> or <code>import("examples/draft/metrics.mdy")</code> resolve against <code>lib/</code> and relative paths.
+      </div>
+
+      <h2 id="first-program">Running Your First Program</h2>
+      <p>Melody source files use the <code>.mdy</code> extension. Create a file named <code>hello.mdy</code> (or run the bundled <code>examples/hello.mdy</code>):</p>
+      <pre><code class="language-melody"># Hello World in Melody
+print("Hello, World!")
+
+let name = "Melody"
+let version = 1
+print("Welcome to " + name + " v" + str(version))
+
+let x = 10
+let y = 3.14
+print("x + y =", x + y)
+print("x ** 2 =", x ** 2)
+print("x // 3 =", x // 3)</code></pre>
+      <p>Execute it with either <code>run</code> or the file shorthand:</p>
+      <pre><code class="language-powershell">.\build\melody.exe run examples/hello.mdy
+.\build\melody.exe examples/hello.mdy</code></pre>
+
+      <h2 id="using-the-repl">Using the Interactive REPL</h2>
+      <p>
+        Launch the REPL by running <code>melody</code> with no arguments or with <code>repl</code>:
+      </p>
+      <pre><code class="language-powershell">.\build\melody.exe repl</code></pre>
+      <pre><code class="language-text">Melody v0.1.0 - Interactive REPL
+Type 'exit' to quit.
+
+&gt;&gt;&gt; let x = 21
+&gt;&gt;&gt; fn twice(n) {
+...     return n * 2
+... }
+&gt;&gt;&gt; print(twice(x))
+42
+&gt;&gt;&gt; exit
+Goodbye.</code></pre>
+      <div class="callout warn">
+        <strong class="callout-title">REPL Note</strong>
+        Based on <code>src/runtime/repl.c</code>: the REPL supports multi-line input whenever braces <code>{</code> exceed <code>}</code> (switching the prompt from <code>&gt;&gt;&gt; </code> to <code>... </code>), uses a 4096-byte line buffer, keeps parsed function/class ASTs alive across turns, and requires <code>print(...)</code> to display results (bare expressions do not auto-print). Type <code>exit</code> or <code>quit</code> (or send EOF) to leave.
+      </div>
+
+      <h2 id="watch-mode">Live Reload with Watch Mode</h2>
+      <p>During rapid iteration, use <code>--watch</code> to poll the file every second and re-run whenever its modification timestamp changes:</p>
+      <pre><code class="language-powershell">.\build\melody.exe run --watch app.mdy</code></pre>
+      <p>Press <code>Ctrl+C</code> to stop watching.</p>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

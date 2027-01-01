@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse Court · Melody</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#101928;color:#f8f4e4;font:16px system-ui}
+main{width:min(94vw,890px);padding:26px 0}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:clamp(30px,5vw,55px);letter-spacing:-.06em;margin:0;font-weight:800}small{font:600 12px monospace;text-transform:uppercase;letter-spacing:2px;color:#96e7e2}
+strong{font:700 32px monospace;color:#ffd06c}canvas{display:block;width:100%;margin:20px 0;background:#19283c;border-radius:20px;touch-action:none}
+button{cursor:pointer;background:#ffce70;color:#172638;border:0;padding:13px 22px;border-radius:28px;font:700 15px system-ui}
+footer{font-size:14px;color:#bacada;flex-wrap:wrap}button:focus-visible{outline:3px solid white;outline-offset:3px}
+</style></head>
+<body><main>
+<header><div><small>Melody / WebAssembly</small><h1>Pulse Court</h1></div><div><small>Rally</small><br><strong id="score">00</strong></div></header>
+<canvas width="1600" height="960" aria-label="Bounce the ball with the orange paddle at the near end of the court."></canvas>
+<footer><span id="help" aria-live="polite">Move with the arrow keys, mouse or touch. Space pauses play.</span><button id="play">Serve ball</button></footer>
+</main><script>
+const api = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob('MELODY_WASM'),c=>c.charCodeAt(0)))).exports
+const canvas=document.querySelector('canvas'), c=canvas.getContext('2d')
+const button=document.querySelector('#play'), score=document.querySelector('#score'), help=document.querySelector('#help')
+c.scale(2,2)
+let x,z,vx,vz,player,points,running=false,over=false,clock=0,last=0,sound
+const keys=new Set()
+function reset(){x=0;z=1;player=0;vx=2.4;vz=7;points=0;over=false;score.textContent='00'}
+reset()
+function tone(hz){
+  if(!sound) return
+  const wave=sound.createOscillator(),vol=sound.createGain()
+  wave.frequency.value=hz;vol.gain.value=.05
+  vol.gain.exponentialRampToValueAtTime(.0001,sound.currentTime+.16)
+  wave.connect(vol).connect(sound.destination);wave.start();wave.stop(sound.currentTime+.17)
+}
+function toggle(){
+  if(!sound && window.AudioContext) sound=new AudioContext()
+  if(over) reset()
+  running=!running
+  button.textContent=running?'Pause':'Resume'
+  help.textContent=running?'Return the ball with the orange paddle. Hit off-centre to steer.':'Paused. Press Space to resume.'
+}
+button.onclick=toggle
+onkeydown=e=>{
+  if(['ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault()
+  if(e.code==='Space' && !e.repeat) toggle()
+  keys.add(e.code)
+}
+onkeyup=e=>keys.delete(e.code)
+onblur=()=>{keys.clear();if(running)toggle()}
+canvas.onpointermove=canvas.onpointerdown=e=>{
+  const rect=canvas.getBoundingClientRect()
+  player=api.mdy_clamp(((e.clientX-rect.left)/rect.width*800-400)/api.mdy_project(1,0))
+}
+function tick(){
+  const dir=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'))
+  player=api.mdy_clamp(api.mdy_step(player,dir*8))
+  x=api.mdy_step(x,vx);z=api.mdy_step(z,vz)
+  const speed=api.mdy_bounce(x,vx)
+  if(speed!==vx) tone(320)
+  vx=speed
+  if(z>=12 && vz>0){z=24-z;vz=-vz;tone(440)}
+  if(z<=0 && vz<0){
+    if(!api.mdy_contact(x,player)){
+      running=false;over=true;button.textContent='Play again'
+      help.textContent='Rally complete. Returns: '+points+'.';tone(120);return
+    }
+    z=-z;vz=api.mdy_pace(-vz);vx=api.mdy_deflect(x,player,vx)
+    score.textContent=String(++points).padStart(2,'0');tone(610+points*15)
+  }
+}
+const X=(x,z)=>400+api.mdy_project(x,z),Y=(z,h=0)=>8+api.mdy_project(5.1-h,z)
+function path(points,stroke,width,fill){
+  c.beginPath();points.forEach(([a,b,h])=>c.lineTo(X(a,b),Y(b,h)))
+  if(fill){c.closePath();c.fillStyle=fill;c.fill()}
+  c.strokeStyle=stroke;c.lineWidth=width;c.stroke()
+}
+function draw(){
+  const sky=c.createLinearGradient(0,0,0,480);sky.addColorStop(0,'#102037');sky.addColorStop(1,'#284461')
+  c.fillStyle=sky;c.fillRect(0,0,800,480)
+  c.fillStyle='#ffc76f';c.beginPath();c.arc(400,120,63,0,Math.PI*2);c.fill()
+  for(let i=0;i<2;i++){
+    c.fillStyle=i?'#1d3850':'#34556a';c.beginPath();c.moveTo(0,240)
+    for(let j=0;j<=800;j+=5)c.lineTo(j,115+i*37+19*Math.sin(j/41+i)+14*Math.cos(j/24))
+    c.lineTo(800,260);c.lineTo(0,260);c.fill()
+  }
+  path([[-4,0],[-4,12],[4,12],[4,0]],'#86e3dc',3,'#165a66')
+  for(let j=1;j<12;j++)path([[-4,j],[4,j]],'#ffffff24',1)
+  for(let i=-3;i<4;i++)path([[i,0],[i,12]],'#ffffff24',1)
+  for(const k of [-1,1])path([[4*k,0],[4*k,12],[4*k,12,.28],[4*k,0,.28]],'#83e3de',2,'#408895')
+  path([[-4,6],[4,6]],'#a7e8d8',2)
+  c.lineCap='round';path([[player-.85,0,.1],[player+.85,0,.1]],'#f8a245',15)
+  const r=api.mdy_project(.16,z)
+  c.fillStyle='#12243e88';c.beginPath();c.ellipse(X(x,z),Y(z),r,r*.46,0,0,Math.PI*2);c.fill()
+  c.fillStyle='#ffefc6';c.shadowBlur=20;c.shadowColor='#ffd17e';c.beginPath();c.arc(X(x,z),Y(z,.25),r,0,Math.PI*2);c.fill();c.shadowBlur=0
+}
+function frame(now){
+  clock+=Math.min(.1,(now-last)/1000);last=now
+  while(clock>=1/120){if(running)tick();clock-=1/120}
+  draw();requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script></body></html>

@@ -30,10 +30,10 @@ static Value* builtin_uuid_v4(Value** args, int argc) {
 }
 
 Value* create_uuid_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "v4", builtin_uuid_v4, 0, 0);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

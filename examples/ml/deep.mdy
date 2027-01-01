@@ -1,0 +1,33 @@
+# Two hidden layers. The optimizer differentiates the complete forward pass.
+let ml=import("ml")
+let ad=ml.autograd
+let inputs=[[-1,-1],[-1,1],[1,-1],[1,1]]
+let labels=[0,1,1,0]
+fn neuron(t,a,b,w,start) {
+    return t.relu(t.add(t.add(t.mul(a,w[start]),t.mul(b,w[start+1])),w[start+2]))
+}
+fn forward(t,x,w) {
+    let a=t.scalar(x[0])
+    let b=t.scalar(x[1])
+    let h1=neuron(t,a,b,w,0)
+    let h2=neuron(t,a,b,w,3)
+    let h3=neuron(t,h1,h2,w,6)
+    let h4=neuron(t,h1,h2,w,9)
+    return t.add(t.add(t.mul(h3,w[12]),t.mul(h4,w[13])),w[14])
+}
+fn loss(t,w) {
+    let sum=t.scalar(0.0)
+    for (i=0; i<len(inputs); i+=1) {
+        let error=t.sub(forward(t,inputs[i],w),t.scalar(labels[i]))
+        sum=t.add(sum,t.mul(error,error))
+    }
+    return sum
+}
+let initial=[0.4,-0.6,0.1,-0.4,0.7,0.2,0.4,0.1,0.1,0.1,0.5,0.1,0.1,0.1,0.1]
+let weights=ad.minimize(loss,initial,0.05,80)
+let tape=ad.tape()
+let params=[]
+for (w in weights) { params.append(tape.scalar(w)) }
+let final_loss=loss(tape,params).value
+print("Two hidden layers, total squared error",final_loss)
+assert(final_loss<0.01)

@@ -26,10 +26,10 @@ typedef struct {
 #define MAX_OPTIONS  64
 #define MAX_COMMANDS 32
 
-static CliOption  options[MAX_OPTIONS];
-static int        option_count = 0;
-static CliCommand commands[MAX_COMMANDS];
-static int        command_count = 0;
+static _Thread_local CliOption  options[MAX_OPTIONS];
+static _Thread_local int        option_count = 0;
+static _Thread_local CliCommand commands[MAX_COMMANDS];
+static _Thread_local int        command_count = 0;
 
 /* ========== Helpers ========== */
 
@@ -308,7 +308,7 @@ static Value* builtin_cli_reset(Value** args, int argc) {
 /* ========== Module Creation ========== */
 
 Value* create_cli_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) {
         /* Reset state on first creation only — subsequent calls return cache */
         return cached;
@@ -327,6 +327,12 @@ Value* create_cli_module(void) {
     module_add_fn(mod, "run",     builtin_cli_run,     0, 0);
     module_add_fn(mod, "reset",   builtin_cli_reset,   0, 0);
 
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
+}
+
+void cli_roots(void (*visit)(void*)) {
+    if (!visit) { option_count = command_count = 0; return; }
+    for (int i = 0; i < option_count; i++) visit(options[i].default_val);
+    for (int i = 0; i < command_count; i++) visit(commands[i].handler);
 }

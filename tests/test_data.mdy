@@ -1,0 +1,28 @@
+let stats = import("lib/data.mdy")
+let regression = import("lib/regression.mdy")
+
+fn test_training() {
+    let rows = [{"x": 1, "y": 2}, {"x": 2, "y": 4}, {"x": 3, "y": 6}]
+    let x = stats.column(rows,"x")
+    let y = stats.column(rows,"y")
+    assert(stats.summary(x).mean == 2.0)
+    let model = regression.fit(x,y)
+    assert(regression.predict(model,[5,7]) == [10,14])
+    try { regression.fit([1,1],[2,4]) } catch (err) { return true }
+    assert(false)
+}
+
+fn test_sql_blobs() {
+    let db = import("sqlite")
+    let conn = db.open(":memory:")
+    let blob = bytes([0,1,255])
+    blob[1] = 127
+    db.exec(conn, "CREATE TABLE entries(textval TEXT, payload BLOB, n INTEGER)")
+    db.exec(conn, "INSERT INTO entries VALUES (?, ?, ?)", ["Melody's data",blob,3])
+    let row = db.query(conn,"SELECT * FROM entries WHERE n = ?",[3])[0]
+    assert(row.textval == "Melody's data")
+    assert(len(row.payload)==3 && row.payload[0]==0 && row.payload[1]==127 && row.payload[-1]==255)
+    db.close(conn)
+    try { db.query(conn,"SELECT 1") } catch (err) { return true }
+    assert(false)
+}

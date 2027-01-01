@@ -1,0 +1,326 @@
+# Melody web backend for Google Gemini Interactions API (models/gemini-3.8-flash + Google Search)
+let web = import("../lib/web.mdy")
+let http = import("http")
+let codec = import("json")
+let file = import("file")
+let os = import("os")
+let env = import("env")
+let url = import("url")
+let cli = import("cli")
+
+cli.option("--port", "Local HTTP port", 8795)
+cli.option("--limit", "Maximum HTTP requests before exit", 10000)
+cli.option("--model", "Default Gemini model", "models/gemini-3.8-flash")
+cli.option("--thinking", "Default thinking level (low, medium, high, off)", "medium")
+cli.option("--max-tokens", "Default max_output_tokens", 65536)
+cli.option("--timeout", "Upstream HTTPS timeout in ms (1-600000)", 120000)
+let config = cli.parse()
+
+# Load local .env if present (never fail if missing)
+for (candidate in [".env", "gemini-web/.env"]) {
+    if (file.exists(candidate)) {
+        try { env.load(candidate) } catch (err) {}
+    }
+}
+
+fn load_page() {
+    if (file.exists("gemini-web/index.html")) { return file.read("gemini-web/index.html") }
+    return file.read("index.html")
+}
+
+let page_html = load_page()
+let favicon_svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='#175942' stroke-width='3.5' stroke-linecap='round'><path d='M4 14v6m8-15v22m8-17v14m8-11v5'/></svg>"
+
+fn env_api_key() {
+    let k = os.env("GEMINI_API_KEY")
+    if (k == null) { return "" }
+    return k.strip()
+}
+
+fn has_http_start() {
+    return http.has("start") && http.has("await")
+}
+
+fn append_text_block(blocks, text) {
+    if (type(text) == "string" && text != "") {
+        blocks.append(text)
+    }
+}
+
+fn append_thought_entry(thought_parts, entry) {
+    let summary = entry.get("summary")
+    if (type(summary) == "list") {
+        for (item in summary) {
+            if (type(item) == "dict") {
+                append_text_block(thought_parts, item.get("text"))
+            }
+        }
+    }
+    append_text_block(thought_parts, entry.get("thought"))
+}
+
+fn append_search_queries(search_queries, entry) {
+    let args = entry.get("arguments")
+    if (type(args) != "dict") { return null }
+    let queries = args.get("queries")
+    if (type(queries) != "list") { return null }
+    for (q in queries) {
+        if (type(q) == "string" && q != "") {
+            search_queries.append(q)
+        }
+    }
+}
+
+fn append_suggestion_item(search_suggestions, item) {
+    if (type(item) != "dict") { return null }
+    let sug = item.get("search_suggestions")
+    if (type(sug) == "string" && sug != "") {
+        search_suggestions.append(sug)
+    } elif (type(sug) == "dict") {
+        append_text_block(search_suggestions, sug.get("rendered_content"))
+    }
+    append_text_block(search_suggestions, item.get("rendered_content"))
+}
+
+fn append_search_suggestions(search_suggestions, entry) {
+    let results = entry.get("result")
+    if (type(results) == "list") {
+        for (r in results) {
+            append_suggestion_item(search_suggestions, r)
+        }
+    } elif (type(results) == "dict") {
+        append_suggestion_item(search_suggestions, results)
+    }
+}
+
+fn append_citations(citations, block) {
+    let anns = block.get("annotations")
+    if (type(anns) != "list") { return null }
+    for (ann in anns) {
+        if (type(ann) != "dict") { continue }
+        let atype = ann.get("type", "")
+        let href = ann.get("url", "")
+        if (type(href) != "string" || href == "") {
+            href = ann.get("source", "")
+        }
+        let title = ann.get("title", "")
+        if (type(title) != "string") {
+            title = ""
+        }
+        if ((atype == "url_citation" || atype == "") && type(href) == "string" && href != "") {
+            citations.append({
+                "title": title,
+                "url": href,
+                "start_index": ann.get("start_index", 0),
+                "end_index": ann.get("end_index", 0)
+            })
+        }
+    }
+}
+
+fn parse_interaction_response(raw_body) {
+    let data = codec.parse(raw_body)
+    let answer_parts = []
+    let thought_parts = []
+    let search_queries = []
+    let citations = []
+    let search_suggestions = []
+
+    let steps = data.get("steps")
+    if (type(steps) == "list") {
+        for (step in steps) {
+            if (type(step) != "dict") { continue }
+            let stype = step.get("type", "")
+            if (stype == "thought") {
+                append_thought_entry(thought_parts, step)
+            } elif (stype == "google_search_call") {
+                append_search_queries(search_queries, step)
+            } elif (stype == "google_search_result") {
+                append_search_suggestions(search_suggestions, step)
+            } elif (stype == "model_output") {
+                let content = step.get("content")
+                if (type(content) == "list") {
+                    for (block in content) {
+                        if (type(block) != "dict") { continue }
+                        if (block.get("type") == "text") {
+                            append_text_block(answer_parts, block.get("text", ""))
+                            append_citations(citations, block)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    # Compatibility fallback if response uses legacy "outputs" array
+    if (len(answer_parts) == 0) {
+        let outputs = data.get("outputs")
+        if (type(outputs) == "list") {
+            for (out in outputs) {
+                if (type(out) != "dict") { continue }
+                let otype = out.get("type", "")
+                if (otype == "text") {
+                    append_text_block(answer_parts, out.get("text"))
+                    append_citations(citations, out)
+                } elif (otype == "thought") {
+                    append_thought_entry(thought_parts, out)
+                } elif (otype == "google_search_call") {
+                    append_search_queries(search_queries, out)
+                } elif (otype == "google_search_result") {
+                    append_search_suggestions(search_suggestions, out)
+                }
+            }
+        }
+    }
+
+    return {
+        "interaction_id": data.get("id", ""),
+        "status": data.get("status", ""),
+        "model": data.get("model", ""),
+        "answer": "\n\n".join(answer_parts),
+        "thoughts": "\n\n".join(thought_parts),
+        "search_queries": search_queries,
+        "citations": citations,
+        "search_suggestions": search_suggestions,
+        "usage": data.get("usage"),
+        "raw": data
+    }
+}
+
+fn json_error(status_code, message, detail) {
+    return web.response(status_code, "application/json", codec.stringify({
+        "ok": false,
+        "error": message,
+        "detail": detail
+    }))
+}
+
+fn home(req) {
+    return web.html(page_html)
+}
+
+fn favicon(req) {
+    return web.response(200, "image/svg+xml", favicon_svg)
+}
+
+fn health(req) {
+    return web.json({
+        "ok": true,
+        "runtime": "Melody v0.1.0",
+        "supports_https": has_http_start(),
+        "has_env_key": env_api_key() != "",
+        "default_model": config.model,
+        "default_thinking": config.thinking,
+        "default_max_tokens": config["max-tokens"]
+    })
+}
+
+fn interact(req) {
+    if (!has_http_start()) {
+        return json_error(500, "Melody was built without libcurl HTTPS support.", "Run .\\tools\\setup-curl.ps1 and .\\build.bat (or make CURL=1 on Linux).")
+    }
+
+    let payload = null
+    try {
+        payload = codec.parse(req.body)
+    } catch (err) {
+        return json_error(400, "Invalid JSON request body.", str(err))
+    }
+
+    if (type(payload) != "dict") {
+        return json_error(400, "Expected a JSON object.", "")
+    }
+
+    let prompt = payload.get("input", "")
+    if (type(prompt) != "string" || prompt.strip() == "") {
+        return json_error(400, "Please enter a non-empty prompt.", "")
+    }
+
+    let api_key = payload.get("api_key", "")
+    if (type(api_key) != "string" || api_key.strip() == "") {
+        api_key = env_api_key()
+    } else {
+        api_key = api_key.strip()
+    }
+
+    if (api_key == "") {
+        return json_error(400, "Missing GEMINI_API_KEY.", "Set GEMINI_API_KEY in your environment / .env file or enter it in the API Key field.")
+    }
+
+    let model = payload.get("model", config.model)
+    if (type(model) != "string" || model.strip() == "") {
+        model = config.model
+    }
+
+    let thinking = payload.get("thinking_level", config.thinking)
+    let max_tokens = payload.get("max_output_tokens", config["max-tokens"])
+    if (type(max_tokens) != "int" || max_tokens < 1) {
+        max_tokens = config["max-tokens"]
+    }
+
+    let gen_cfg = {"max_output_tokens": max_tokens}
+    if (type(thinking) == "string" && thinking != "" && thinking != "off") {
+        gen_cfg["thinking_level"] = thinking
+    }
+
+    let api_body = {
+        "model": model,
+        "input": prompt,
+        "generation_config": gen_cfg
+    }
+
+    if (payload.get("use_search", true) == true) {
+        api_body["tools"] = [{"type": "google_search"}]
+    }
+
+    let prev_id = payload.get("previous_interaction_id", "")
+    if (type(prev_id) == "string" && prev_id.strip() != "") {
+        api_body["previous_interaction_id"] = prev_id.strip()
+    }
+
+    let sys_inst = payload.get("system_instruction", "")
+    if (type(sys_inst) == "string" && sys_inst.strip() != "") {
+        api_body["system_instruction"] = sys_inst.strip()
+    }
+
+    let endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions?key=" + url.encode(api_key)
+    let body_json = codec.stringify(api_body)
+
+    let reply = null
+    try {
+        let task = http.start("POST", endpoint, body_json, config.timeout, "application/json")
+        reply = http.await(task)
+    } catch (err) {
+        return json_error(500, "Upstream HTTPS request failed.", str(err))
+    }
+
+    if (reply.status < 200 || reply.status >= 300) {
+        let msg = "Gemini API returned HTTP " + str(reply.status)
+        return json_error(500, msg, reply.body)
+    }
+
+    try {
+        let parsed = parse_interaction_response(reply.body)
+        parsed["ok"] = true
+        return web.json(parsed)
+    } catch (err) {
+        return json_error(500, "Failed to parse Gemini Interactions response.", str(err))
+    }
+}
+
+let routes = web.router({
+    "/": {"GET": home},
+    "/favicon.ico": {"GET": favicon},
+    "/api/health": {"GET": health},
+    "/api/interact": {"POST": interact}
+})
+
+print("Gemini Interactions Web App (Melody v0.1.0)")
+print("Default model:", config.model, "| Thinking:", config.thinking, "| Max output tokens:", config["max-tokens"])
+if (env_api_key() != "") {
+    print("GEMINI_API_KEY detected in environment.")
+} else {
+    print("No GEMINI_API_KEY in environment — set GEMINI_API_KEY or enter it in the web UI.")
+}
+
+web.serve(config.port, routes, config.limit)

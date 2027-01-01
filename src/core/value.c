@@ -3,10 +3,9 @@
 #include <stdio.h>
 #include <math.h>
 
-/* Immortal singletons — ref_count = INT_MAX means never freed */
-Value g_val_null  = { VAL_NULL, INT_MAX, { .boolean = 0 } };
-Value g_val_true  = { VAL_BOOL, INT_MAX, { .boolean = 1 } };
-Value g_val_false = { VAL_BOOL, INT_MAX, { .boolean = 0 } };
+Value g_val_null = { .type = VAL_NULL };
+Value g_val_true = { .type = VAL_BOOL, .as.boolean = 1 };
+Value g_val_false = { .type = VAL_BOOL };
 
 /* ---------- Utility ---------- */
 
@@ -56,9 +55,8 @@ static char* sb_finish(StringBuilder* sb) {
 /* ---------- Value Creation ---------- */
 
 static Value* value_alloc(ValueType type) {
-    Value* v = (Value*)calloc(1, sizeof(Value));
+    Value* v = heap_new(sizeof(*v), HEAP_VALUE);
     v->type = type;
-    v->ref_count = 1;
     return v;
 }
 
@@ -71,6 +69,13 @@ Value* value_new_bool(int b) {
 }
 
 Value* value_new_int(long long n) {
+    /* Like null and booleans, immutable constants have no managed heap header. */
+    static _Thread_local Value small[273];
+    if (n>=-16 && n<=256) {
+        Value* cached=&small[n+16];
+        if (cached->type!=VAL_INT) { cached->type=VAL_INT; cached->as.integer=n; }
+        return cached;
+    }
     Value* v = value_alloc(VAL_INT);
     v->as.integer = n;
     return v;
@@ -119,7 +124,6 @@ Value* value_new_function(const char* name, char** params, int param_count,
     v->as.func.param_count = param_count;
     v->as.func.body = body;
     v->as.func.closure = closure;
-    if (closure) env_incref(closure);
     return v;
 }
 
@@ -153,32 +157,31 @@ Value* value_new_object(Value* klass) {
     return v;
 }
 
-/* ---------- Reference Counting ---------- */
-
-void value_incref(Value* v) {
-    if (v && v->ref_count != INT_MAX) v->ref_count++;
+Value* value_handle(const char* name, void* ptr, void (*drop)(void*)) {
+    Value* v = value_alloc(VAL_HANDLE);
+    v->as.handle.ptr = ptr;
+    v->as.handle.name = name;
+    v->as.handle.drop = drop;
+    return v;
 }
 
-void value_decref(Value* v) {
-    if (!v) return;
-    if (v->ref_count == INT_MAX) return; /* immortal singleton */
-    v->ref_count--;
-    if (v->ref_count > 0) return;
+Value* value_bytes(const void* data, size_t len) {
+    Value* v = value_alloc(VAL_BYTES);
+    v->as.bytes.data = calloc(len + 1, 1);
+    v->as.bytes.len = len;
+    if (data && len) memcpy(v->as.bytes.data, data, len);
+    return v;
+}
 
+void value_destroy(Value* v) {
     switch (v->type) {
-        case VAL_STRING:
-            free(v->as.string);
+        case VAL_HANDLE:
+            if (v->as.handle.ptr) v->as.handle.drop(v->as.handle.ptr);
             break;
-        case VAL_LIST:
-            for (int i = 0; i < v->as.list.count; i++)
-                value_decref(v->as.list.items[i]);
-            free(v->as.list.items);
-            break;
+        case VAL_BYTES: free(v->as.bytes.data); break;
+        case VAL_STRING: free(v->as.string); break;
+        case VAL_LIST: free(v->as.list.items); break;
         case VAL_DICT:
-            for (int i = 0; i < v->as.dict.count; i++) {
-                value_decref(v->as.dict.keys[i]);
-                value_decref(v->as.dict.values[i]);
-            }
             free(v->as.dict.keys);
             free(v->as.dict.values);
             break;
@@ -219,6 +222,8 @@ const char* value_type_name(Value* v) {
         case VAL_DICT:     return "dict";
         case VAL_FUNCTION: return "function";
         case VAL_BUILTIN:  return "builtin";
+        case VAL_HANDLE:   return v->as.handle.name;
+        case VAL_BYTES:    return "bytes";
         case VAL_FILE:     return "file";
         case VAL_CLASS:    return "class";
         case VAL_OBJECT:   return v->as.object.klass->as.klass.name;
@@ -226,7 +231,19 @@ const char* value_type_name(Value* v) {
     return "unknown";
 }
 
+static char* format_value(Value* v);
 char* value_to_string(Value* v) {
+    static _Thread_local Value* path[128];
+    static _Thread_local int depth;
+    if (!v || (v->type!=VAL_LIST && v->type!=VAL_DICT)) return format_value(v);
+    if (depth==128) return melody_strdup("...");
+    for (int i=0;i<depth;i++) if (path[i]==v) return melody_strdup("<cycle>");
+    path[depth++]=v;
+    char* result=format_value(v);
+    depth--;
+    return result;
+}
+static char* format_value(Value* v) {
     if (!v) return melody_strdup("null");
 
     char buf[64];
@@ -279,6 +296,8 @@ char* value_to_string(Value* v) {
         case VAL_BUILTIN:
             snprintf(buf, sizeof(buf), "<builtin %s>", v->as.builtin.name);
             return melody_strdup(buf);
+        case VAL_HANDLE: return melody_strdup(v->as.handle.name);
+        case VAL_BYTES: return melody_strdup("<bytes>");
         case VAL_FILE:
             return melody_strdup("<file>");
         case VAL_CLASS:
@@ -325,7 +344,16 @@ int value_is_truthy(Value* v) {
     }
 }
 
-int value_equals(Value* a, Value* b) {
+typedef struct SeenPair {
+    Value *a,*b;
+    struct SeenPair* prev;
+    int depth;
+} SeenPair;
+
+static int equal_pair(Value* a,Value* b,SeenPair* previous);
+int value_equals(Value* a, Value* b) { return equal_pair(a,b,NULL); }
+
+static int equal_pair(Value* a,Value* b,SeenPair* previous) {
     if (!a && !b) return 1;
     if (!a || !b) return 0;
     if (a->type == VAL_NULL && b->type == VAL_NULL) return 1;
@@ -344,11 +372,16 @@ int value_equals(Value* a, Value* b) {
         case VAL_INT:    return a->as.integer == b->as.integer;
         case VAL_FLOAT:  return a->as.floating == b->as.floating;
         case VAL_STRING: return strcmp(a->as.string, b->as.string) == 0;
-        case VAL_LIST:
+        case VAL_LIST: {
+            if (a==b) return 1;
             if (a->as.list.count != b->as.list.count) return 0;
-            for (int i = 0; i < a->as.list.count; i++)
-                if (!value_equals(a->as.list.items[i], b->as.list.items[i])) return 0;
+            for (SeenPair* p=previous;p;p=p->prev) if (p->a==a && p->b==b) return 1;
+            if (previous && previous->depth>=256) return 0;
+            SeenPair pair={a,b,previous,previous ? previous->depth+1 : 1};
+            for (int i=0;i<a->as.list.count;i++)
+                if (!equal_pair(a->as.list.items[i],b->as.list.items[i],&pair)) return 0;
             return 1;
+        }
         default:
             return a == b; /* identity comparison for functions, files, etc. */
     }
@@ -391,7 +424,6 @@ static void list_grow(Value* list) {
 void list_append(Value* list, Value* item) {
     list_grow(list);
     list->as.list.items[list->as.list.count++] = item;
-    value_incref(item);
 }
 
 Value* list_pop(Value* list) {
@@ -407,12 +439,10 @@ void list_insert(Value* list, int index, Value* item) {
         list->as.list.items[i] = list->as.list.items[i - 1];
     list->as.list.items[index] = item;
     list->as.list.count++;
-    value_incref(item);
 }
 
 void list_delete_index(Value* list, int index) {
     if (index < 0 || index >= list->as.list.count) return;
-    value_decref(list->as.list.items[index]);
     for (int i = index; i < list->as.list.count - 1; i++)
         list->as.list.items[i] = list->as.list.items[i + 1];
     list->as.list.count--;
@@ -441,16 +471,12 @@ static void dict_grow(Value* dict) {
 void dict_set(Value* dict, Value* key, Value* val) {
     int idx = dict_find(dict, key);
     if (idx >= 0) {
-        value_decref(dict->as.dict.values[idx]);
         dict->as.dict.values[idx] = val;
-        value_incref(val);
         return;
     }
     dict_grow(dict);
     dict->as.dict.keys[dict->as.dict.count] = key;
     dict->as.dict.values[dict->as.dict.count] = val;
-    value_incref(key);
-    value_incref(val);
     dict->as.dict.count++;
 }
 
@@ -463,8 +489,6 @@ Value* dict_get(Value* dict, Value* key) {
 void dict_delete(Value* dict, Value* key) {
     int idx = dict_find(dict, key);
     if (idx < 0) return;
-    value_decref(dict->as.dict.keys[idx]);
-    value_decref(dict->as.dict.values[idx]);
     for (int i = idx; i < dict->as.dict.count - 1; i++) {
         dict->as.dict.keys[i] = dict->as.dict.keys[i + 1];
         dict->as.dict.values[i] = dict->as.dict.values[i + 1];

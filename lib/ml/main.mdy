@@ -1,0 +1,68 @@
+let transformer = import("./transformer.mdy")
+let autograd = import("./autograd.mdy")
+let text = import("./text.mdy")
+let mx = import("./matrix.mdy")
+let prep = import("./preprocess.mdy")
+let gradient = import("./gradient.mdy")
+let network = import("./network.mdy")
+let multiclass = import("./multiclass.mdy")
+let kmeans = import("./kmeans.mdy")
+let file = import("file")
+let json = import("json")
+let algorithms = {}
+
+fn register(name: string, fit_fn, predict_fn) {
+    assert(type(fit_fn) == "function" && type(predict_fn) == "function", "Expected fit and predict functions")
+    assert(!algorithms.has(name), "Model is already registered")
+    algorithms[name] = {"fit": fit_fn, "predict": predict_fn}
+}
+
+register("linear", gradient.linear, gradient.predict)
+register("logistic", gradient.logistic, gradient.predict)
+register("network", network.fit, network.predict)
+
+register("multiclass", multiclass.fit, multiclass.predict)
+register("kmeans", kmeans.fit, kmeans.predict)
+
+fn cluster(x: list, options: dict): dict {
+    let scaler = prep.scaler(x)
+    let state = kmeans.fit(prep.transform(scaler,x), options)
+    return {"format":"melody.ml/1","model":"kmeans","scaler":scaler,"state":state}
+}
+
+fn fit(name: string, x: list, y: list, options: dict): dict {
+    assert(name != "kmeans", "Use ml.cluster(x, options) for kmeans")
+    assert(algorithms.has(name), "Unregistered model " + name)
+    assert(len(x) == len(y) && len(y) > 0, "Expected one target per row")
+    let scaler = prep.scaler(x)
+    let samples = prep.transform(scaler, x)
+    let state = algorithms[name].fit(samples, y, options)
+    return {"format": "melody.ml/1", "model": name, "scaler": scaler, "state": state}
+}
+
+fn predict(model: dict, x: list): list {
+    assert(model.format == "melody.ml/1" && algorithms.has(model.model), "Unknown model. Register it before prediction.")
+    let estimator = algorithms[model.model]
+    let result = []
+    for (row in prep.transform(model.scaler, x)) {
+        result.append(estimator.predict(model.state, row))
+    }
+    return result
+}
+
+fn accuracy(actual: list, predicted: list) {
+    assert(len(actual) > 0 && len(actual) == len(predicted), "Expected matched observations")
+    let correct = 0.0
+    for (i = 0; i < len(actual); i += 1) {
+        if (actual[i] == predicted[i]) { correct += 1.0 }
+    }
+    return correct / len(actual)
+}
+fn save(model: dict, path: string) { file.write(path, json.stringify(model)) }
+fn load(path: string): dict {
+    let model = json.parse(file.read(path))
+    assert(model.format == "melody.ml/1", "Invalid model file")
+    return model
+}
+
+return {"transformer":transformer, "autograd":autograd, "text":text, "accuracy":accuracy, "cluster": cluster, "register": register, "fit": fit, "predict": predict, "save": save, "load": load, "split": prep.split, "scores": prep.scores, "matrix": mx}

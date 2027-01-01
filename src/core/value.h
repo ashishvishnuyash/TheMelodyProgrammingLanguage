@@ -22,6 +22,8 @@ typedef enum {
     VAL_FUNCTION,
     VAL_BUILTIN,
     VAL_FILE,
+    VAL_HANDLE,
+    VAL_BYTES,
     VAL_CLASS,
     VAL_OBJECT,
 } ValueType;
@@ -29,9 +31,14 @@ typedef enum {
 typedef struct Value Value;
 typedef Value* (*BuiltinFn)(Value** args, int argc);
 
+typedef struct HeapNode {
+    struct HeapNode *next, *work;
+    unsigned char kind, marked;
+} HeapNode;
+enum { HEAP_VALUE = 1, HEAP_ENV, HEAP_TEMP };
 struct Value {
+    HeapNode heap;
     ValueType type;
-    int ref_count;
     union {
         int boolean;
         long long integer;
@@ -62,6 +69,9 @@ struct Value {
             int max_args; /* -1 for variadic */
         } builtin;
         FILE* file;
+        struct { void* ptr; void (*drop)(void*); const char* name;
+                 Value* (*dispatch)(Value*,const char*,Value**,int); } handle;
+        struct { unsigned char* data; size_t len; } bytes;
         struct {                        /* VAL_CLASS */
             char* name;
             Value* superclass;          /* NULL or VAL_CLASS */
@@ -91,17 +101,25 @@ Value* value_new_function(const char* name, char** params, int param_count,
                           struct ASTNode* body, struct Env* closure);
 Value* value_new_builtin(const char* name, BuiltinFn fn, int min_args, int max_args);
 Value* value_new_file(FILE* f);
+Value* value_handle(const char* name, void* ptr, void (*drop)(void*));
+Value* value_bytes(const void* data, size_t len);
 Value* value_new_class(const char* name, Value* superclass, Value* methods);
 Value* value_new_object(Value* klass);
 
-/* Immortal singletons — never freed */
+/* Immortal singletons */
 extern Value g_val_null;
 extern Value g_val_true;
 extern Value g_val_false;
 
-/* Reference counting */
-void value_incref(Value* v);
-void value_decref(Value* v);
+/* Thread-local tracing heap. Root checkpoint before evaluating child code. */
+void* heap_new(size_t size, int kind);
+void heap_keep(void* p);
+size_t heap_frame(void);
+void heap_restore(size_t n);
+size_t heap_collect(int force);
+void heap_cache(Value** slot, Value* v);
+void heap_reset(void);
+void value_destroy(Value* v);
 
 /* Operations */
 const char* value_type_name(Value* v);

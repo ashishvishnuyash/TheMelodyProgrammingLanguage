@@ -1,0 +1,27 @@
+# Court coordinates use metres. Physics advances at a fixed 120 Hz.
+fn project(component: float, depth: float): float {
+    return component * 500.0 / (depth + 6.0)
+}
+fn step(position: float, velocity: float): float {
+    return position + velocity / 120.0
+}
+fn bounce(x: float, v: float): float {
+    if (x >= 3.84 && v > 0.0) { return -v }
+    if (x <= -3.84 && v < 0.0) { return -v }
+    return v
+}
+fn contact(ball: float, paddle: float): bool {
+    return ball >= paddle - 1.01 && ball <= paddle + 1.01
+}
+fn deflect(ball: float, paddle: float, vx: float): float {
+    return vx * 0.55 + (ball - paddle) * 4.7
+}
+fn pace(speed: float): float {
+    if (speed > 15.0) { return 16.0 }
+    return speed + 0.75
+}
+fn clamp(x: float): float {
+    if (x < -3.15) { return -3.15 }
+    if (x > 3.15) { return 3.15 }
+    return x
+}

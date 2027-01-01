@@ -3,6 +3,8 @@ build/
 *.o
 *.exe
 *.out
+__pycache__/
+.melody-*.c
 
 # Editor files
 .vscode/
@@ -14,3 +16,6 @@ Thumbs.db
 .DS_Store
 docs/
 .claude/
+
+*.mdyext
+*.vsix

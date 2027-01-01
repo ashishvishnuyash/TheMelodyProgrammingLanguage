@@ -1,0 +1,6 @@
+let hidden = 0
+fn increment() {
+    hidden += 1
+    return hidden
+}
+return {"next": increment}

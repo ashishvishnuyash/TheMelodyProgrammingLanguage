@@ -1,0 +1,31 @@
+let agent = import("lib/agent.mdy")
+let metrics = import("examples/draft/metrics.mdy")
+let cli = import("cli")
+cli.option("--model", "An installed Ollama model", "")
+cli.option("--port", "Local Ollama port", 11434)
+cli.option("--text", "Text of the draft", "A little language can go a long way.")
+let config = cli.parse()
+
+fn measure_draft(unused) {
+    return metrics.measure(config.text)
+}
+
+# Scripted planner for a fully offline check of the same tool loop.
+fn demo(goal, names, history) {
+    if (len(history) == 0) { return {"tool": "measure_draft"} }
+    let stats = history[0].result
+    let words = " words"
+    let seconds = " seconds"
+    if (stats.words == 1) { words = " word" }
+    if (stats.seconds == 1) { seconds = " second" }
+    return {"answer": "This draft has " + str(stats.words) + words + " and takes about " + str(stats.seconds) + seconds + " to read."}
+}
+
+let planner = demo
+if (config.model != "") {
+    planner = agent.ollama(config.model, config.port)
+} else {
+    print("Offline demo (scripted planner)")
+}
+let tools = {"measure_draft": measure_draft}
+print(agent.run(planner, tools, "Measure my draft and report word count and reading time."))

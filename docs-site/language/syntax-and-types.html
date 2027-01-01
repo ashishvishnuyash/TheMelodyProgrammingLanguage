@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lexical Rules &amp; Data Types — Melody Language Reference</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="language/syntax-and-types.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Language Reference / Lexical Rules &amp; Data Types</div>
+      <h1>Lexical Rules &amp; Data Types</h1>
+      <p class="lead">Specification of Melody's lexer, comments, identifiers, keywords, literals, all 14 runtime value types, truthiness, equality, and variable scoping.</p>
+
+      <h2 id="lexical-structure">1. Comments &amp; Statement Separation</h2>
+      <ul>
+        <li><strong>Line comments:</strong> <code>#</code> skips until the end of the line (<code>\n</code>).</li>
+        <li><strong>Block comments:</strong> <code>/* ... */</code> skips until <code>*/</code> (non-nesting).</li>
+        <li><strong>Statements:</strong> Separated by newlines or optional semicolons <code>;</code>. Semicolons are required inside C-style <code>for (init; cond; incr)</code> headers.</li>
+      </ul>
+
+      <h2 id="identifiers-and-keywords">2. Identifiers &amp; Keywords</h2>
+      <p>
+        Identifiers start with an ASCII letter or underscore <code>[A-Za-z_]</code> followed by alphanumeric characters or underscores <code>[A-Za-z0-9_]</code>.
+      </p>
+      <p><strong>Reserved keywords</strong> (exact full-word match in <code>src/frontend/lexer.c</code>):</p>
+      <pre><code class="language-text">true   false   null   if     else   elif     while   for      in
+break  continue       return fn     import   del     and      or
+not    try     catch  throw  class  extends  super</code></pre>
+      <p>Note that <code>and</code>, <code>or</code>, and <code>not</code> lex directly to <code>&amp;&amp;</code>, <code>||</code>, and <code>!</code>.</p>
+      <p><strong>Contextual keywords</strong> (recognized in statement position by <code>parser.c</code> / <code>declarations.inc</code>):</p>
+      <ul>
+        <li><code>let</code> — when followed by an identifier (<code>let x = 1</code> or <code>let x: int = 1</code>), declares a local binding; otherwise usable as a normal identifier for backward compatibility.</li>
+        <li><code>enum</code> / <code>interface</code> — when followed by an identifier and <code>{</code>, declares a schema dictionary.</li>
+        <li><code>match</code> / <code>case</code> — when <code>match (expr) { ... }</code> is followed by <code>{</code>.</li>
+      </ul>
+
+      <h2 id="literals">3. Literals</h2>
+      <ul>
+        <li><strong>Integers (<code>int</code>):</strong> Parsed via base-10 <code>strtoll</code> into signed 64-bit <code>long long</code>. Range errors abort compilation/parsing.</li>
+        <li><strong>Floats (<code>float</code>):</strong> Parsed via <code>strtod</code> into 64-bit IEEE <code>double</code>. Supports decimals (<code>3.14</code>, <code>.5</code>) and scientific notation (<code>1e10</code>, <code>2.5e-3</code>).</li>
+        <li><strong>Double-quoted strings (<code>string</code>):</strong> Support escapes <code>\n</code>, <code>\t</code>, <code>\r</code>, <code>\\</code>, <code>\"</code>, <code>\0</code> (any other <code>\x</code> evaluates to <code>x</code>). Unterminated strings exit with a parse error.</li>
+        <li><strong>Single-character literals:</strong> <code>'a'</code> lexes as a single-character <code>string</code>. Multi-character single-quoted strings are rejected by the lexer.</li>
+        <li><strong>Lists &amp; Dicts:</strong> <code>[expr, ...]</code> and <code>{key: val, ...}</code>.</li>
+      </ul>
+
+      <h2 id="value-types">4. All 14 Runtime Value Types</h2>
+      <p>Check any value's runtime type name using <code>type(x)</code> (from <code>src/core/value.c</code>):</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>C Enum</th>
+              <th><code>type(x)</code> Result</th>
+              <th>Representation &amp; Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>VAL_NULL</code></td><td><code>"null"</code></td><td>Immortal singleton <code>null</code>.</td></tr>
+            <tr><td><code>VAL_BOOL</code></td><td><code>"bool"</code></td><td>Immortal singletons <code>true</code> / <code>false</code>.</td></tr>
+            <tr><td><code>VAL_INT</code></td><td><code>"int"</code></td><td>64-bit <code>long long</code>. Small integers <code>-16..256</code> reuse thread-local cached structs with no GC header.</td></tr>
+            <tr><td><code>VAL_FLOAT</code></td><td><code>"float"</code></td><td>64-bit <code>double</code>. Formatted with <code>%g</code> by <code>str()</code> and <code>%.17g</code> by <code>json.stringify()</code>.</td></tr>
+            <tr><td><code>VAL_STRING</code></td><td><code>"string"</code></td><td>Heap-allocated NUL-terminated C string. <code>len(s)</code> measures byte length via <code>strlen</code>.</td></tr>
+            <tr><td><code>VAL_LIST</code></td><td><code>"list"</code></td><td>Dynamic array of <code>Value*</code> (initial capacity 8, doubles on growth).</td></tr>
+            <tr><td><code>VAL_DICT</code></td><td><code>"dict"</code></td><td>Insertion-ordered array-backed map (capacity 8, linear lookup using <code>==</code>).</td></tr>
+            <tr><td><code>VAL_FUNCTION</code></td><td><code>"function"</code></td><td>User function or lambda capturing its lexical <code>Env*</code> closure.</td></tr>
+            <tr><td><code>VAL_BUILTIN</code></td><td><code>"builtin"</code></td><td>Native C function with <code>min_args</code> and <code>max_args</code> (<code>-1</code> = variadic).</td></tr>
+            <tr><td><code>VAL_FILE</code></td><td><code>"file"</code></td><td>Open <code>FILE*</code> from <code>open(path, mode)</code>; auto-closed on GC sweep if unclosed.</td></tr>
+            <tr><td><code>VAL_HANDLE</code></td><td><em>handle name</em></td><td>Opaque native handle with destructor (e.g., <code>"database"</code>, <code>"task"</code>, <code>"http_task"</code>, <code>"websocket"</code>, <code>"tensor"</code>).</td></tr>
+            <tr><td><code>VAL_BYTES</code></td><td><code>"bytes"</code></td><td>Mutable byte buffer up to 16 MiB created by <code>bytes(...)</code>, SQLite BLOBs, or <code>net.recv_bytes</code> / <code>http</code>.</td></tr>
+            <tr><td><code>VAL_CLASS</code></td><td><code>"class"</code></td><td>Class descriptor holding name, optional superclass, and method dict.</td></tr>
+            <tr><td><code>VAL_OBJECT</code></td><td><em>ClassName</em></td><td>Class instance with a fields dict. <code>type(obj)</code> returns the class's name (e.g. <code>"Project"</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="truthiness-and-equality">5. Truthiness &amp; Equality</h2>
+      <ul>
+        <li><strong>Falsy values:</strong> <code>null</code>, <code>false</code>, <code>0</code>, <code>0.0</code>, <code>""</code> (empty string), <code>[]</code> (empty list), and <code>{}</code> (empty dict).</li>
+        <li><strong>Truthy values:</strong> Everything else — including negative numbers, non-empty strings/lists/dicts, functions, classes, objects, files, handles, and <code>bytes</code> (even 0-byte <code>bytes(0)</code>!).</li>
+        <li><strong>Equality (<code>==</code> / <code>!=</code>):</strong>
+          <ul>
+            <li><code>int</code> and <code>float</code> compare numerically across types (<code>3 == 3.0</code> is <code>true</code>).</li>
+            <li><code>string</code> compares byte-for-byte with <code>strcmp</code>.</li>
+            <li><code>list</code> performs cycle-aware deep structural equality (tracking seen pairs up to depth 256).</li>
+            <li><code>dict</code>, <code>bytes</code>, <code>object</code>, <code>function</code>, <code>class</code>, <code>handle</code>, and <code>file</code> use reference (pointer) identity!</li>
+          </ul>
+        </li>
+      </ul>
+
+      <h2 id="scoping">6. Variable Scoping &amp; <code>let</code></h2>
+      <p>
+        Melody scopes are chained lexical environments (<code>Env* parent</code>) created per function call, method call, or private library import. Blocks (<code>if</code>, <code>while</code>, <code>for</code>, <code>try</code>) share their enclosing function or module scope.
+      </p>
+      <ul>
+        <li><strong><code>let x = val</code> (or <code>let x: T = val</code>):</strong> Always binds <code>x</code> locally in the current scope (shadowing any outer <code>x</code>) and records its optional type annotation.</li>
+        <li><strong><code>x = val</code> (without <code>let</code>):</strong> Walks up the lexical scope chain; if <code>x</code> already exists in an enclosing scope, it updates that outer binding (and re-checks its annotation). Otherwise it creates a new binding in the current scope.</li>
+        <li><strong><code>for (v in iter)</code>:</strong> Updates/sets <code>v</code> using bare assignment semantics (<code>env_set</code>) in the current or enclosing binding.</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

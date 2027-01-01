@@ -1,0 +1,2 @@
+let temperature = import("temperature")
+print(temperature.celsius(77))

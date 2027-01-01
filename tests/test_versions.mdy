@@ -1,0 +1,12 @@
+let versions=import("versions")
+fn test_backtracking() {
+    let index={"a":{"1.0.0":{"requires":{"b":"1.0.0"}},"1.2.0":{"requires":{"b":"2.0.0"}}},"b":{"1.0.0":{},"2.0.0":{}}}
+    let resolved=versions.solve(index,{"a":"^1.0.0","b":"~1.0.0"})
+    assert(resolved.a=="1.0.0" && resolved.b=="1.0.0")
+    assert(versions.solve(index,{"a":"^1.0.0"}).a=="1.2.0")
+}
+fn test_conflict() {
+    let cycle={"a":{"1.0.0":{"requires":{"a":"1.0.0"}}}}
+    try { versions.solve(cycle,{"a":"1.0.0"}) } catch (err) { return true }
+    assert(false)
+}

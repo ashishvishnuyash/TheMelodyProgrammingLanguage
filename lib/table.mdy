@@ -1,0 +1,97 @@
+# Row-oriented tables. Headers are unique strings, empty cells are null.
+let file = import("file")
+let stats = import("./data.mdy")
+
+fn parse_csv(source: string): list {
+    let records = []
+    let row = []
+    let field = ""
+    let quoted = false
+    let closed = false
+    let input_text = source.replace("\r\n", "\n").replace("\r", "\n") + "\n"
+    for (i = 0; i < len(input_text); i += 1) {
+        let c = input_text[i]
+        if (quoted) {
+            if (c == "\"") {
+                if (i + 1 < len(input_text) && input_text[i+1] == "\"") {
+                    field += "\""
+                    i += 1
+                } else {
+                    quoted = false
+                    closed = true
+                }
+            } else { field += c }
+        } else if (c == "," || c == "\n") {
+            if (c == "\n" && len(row) == 0 && field == "" && !closed) { continue }
+            row.append(field)
+            field = ""
+            closed = false
+            if (c == "\n") {
+                records.append(row)
+                row = []
+            }
+        } else if (c == "\"" && field == "" && !closed) {
+            quoted = true
+        } else {
+            assert(!closed && c != "\"", "Invalid CSV quote")
+            field += c
+        }
+    }
+    assert(!quoted && len(records) > 0, "Missing CSV header or unterminated quote")
+    let names = records[0]
+    let seen = {}
+    for (name in names) {
+        assert(name != "" && !seen.has(name), "Missing or duplicate column")
+        seen[name] = true
+    }
+    let result = []
+    for (r = 1; r < len(records); r += 1) {
+        assert(len(records[r]) == len(names), "Invalid CSV width at row " + str(r + 1))
+        let entry = {}
+        for (col = 0; col < len(names); col += 1) {
+            let value = records[r][col]
+            if (value == "") { value = null }
+            entry[names[col]] = value
+        }
+        result.append(entry)
+    }
+    return result
+}
+
+fn read_csv(path: string): list { return parse_csv(file.read(path)) }
+fn where(rows: list, predicate): list {
+    let result = []
+    for (row in rows) { if (predicate(row)) { result.append(row) } }
+    return result
+}
+fn group_by(rows: list, key: string): dict {
+    let groups = {}
+    for (row in rows) {
+        let group = row[key]
+        if (!groups.has(group)) { groups[group] = [] }
+        groups[group].append(row)
+    }
+    return groups
+}
+fn numeric(rows: list, names: list): list {
+    let matrix = []
+    for (row in rows) {
+        let converted = []
+        for (name in names) {
+            assert(row.has(name) && row[name] != null, "Missing value for " + name)
+            converted.append(float(row[name]))
+        }
+        matrix.append(converted)
+    }
+    return matrix
+}
+fn describe(rows: list, name: string): dict {
+    let numbers = []
+    for (row in rows) {
+        if (row[name] != null) { numbers.append(float(row[name])) }
+    }
+    let info = stats.summary(numbers)
+    info["missing"] = len(rows) - len(numbers)
+    return info
+}
+return {"read_csv": read_csv, "parse_csv": parse_csv, "where": where, "group_by": group_by, "numeric": numeric, "column": stats.column, "describe": describe}

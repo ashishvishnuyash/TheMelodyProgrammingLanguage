@@ -1,0 +1,26 @@
+# A user-defined nearest-neighbor classifier. No changes to the interpreter.
+let ml = import("../../lib/ml/main.mdy")
+fn train(samples, labels, options) {
+    return {"samples": samples, "labels": labels}
+}
+fn classify(state, row) {
+    let best = -1.0
+    let label = null
+    for (i = 0; i < len(state.samples); i += 1) {
+        let dist = 0.0
+        for (j = 0; j < len(row); j += 1) {
+            let delta = row[j] - state.samples[i][j]
+            dist += delta * delta
+        }
+        if (best < 0 || dist < best) {
+            best = dist
+            label = state.labels[i]
+        }
+    }
+    return label
+}
+ml.register("neighbor", train, classify)
+let model = ml.fit("neighbor", [[0,0],[1,1],[9,10]], ["low","low","high"], {})
+let result = ml.predict(model, [[0,1],[8,9]])
+assert(result == ["low","high"])
+print("Nearest neighbors", result)

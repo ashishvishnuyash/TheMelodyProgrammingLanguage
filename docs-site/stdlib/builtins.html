@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Built-ins &amp; Type Methods — Melody Standard Library</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="stdlib/builtins.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / C Standard Library / Built-ins &amp; Type Methods</div>
+      <h1>Built-in Functions &amp; Type Methods</h1>
+      <p class="lead">All 32 globally available built-in functions plus every method on <code>string</code>, <code>list</code>, and <code>dict</code> values.</p>
+
+      <h2 id="global-builtins">1. Global Built-in Functions</h2>
+      <p>
+        Every global built-in is registered in the root environment without requiring <code>import()</code> (note: <code>native</code> is omitted inside isolated CPU worker threads).
+      </p>
+
+      <h3 id="io-and-types">I/O, Inspection &amp; Type Conversion</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Function</th><th>Args</th><th>Returns</th><th>Behavior &amp; Notes</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>print(args...)</code></td><td>0..&infin;</td><td><code>null</code></td><td>Converts each argument with <code>str()</code>, prints space-separated values followed by <code>\n</code> to <code>stdout</code>.</td></tr>
+            <tr><td><code>input(prompt?)</code> / <code>scan(prompt?)</code></td><td>0..1</td><td><code>string</code></td><td>Optionally prints prompt without newline, reads up to 4095 bytes from <code>stdin</code> stripping trailing <code>\r</code>/<code>\n</code>. Returns <code>""</code> on EOF.</td></tr>
+            <tr><td><code>type(x)</code></td><td>1</td><td><code>string</code></td><td>Returns type name: <code>"null"</code>, <code>"bool"</code>, <code>"int"</code>, <code>"float"</code>, <code>"string"</code>, <code>"list"</code>, <code>"dict"</code>, <code>"function"</code>, <code>"builtin"</code>, <code>"bytes"</code>, <code>"file"</code>, <code>"class"</code>, handle name, or class name for objects.</td></tr>
+            <tr><td><code>len(x)</code></td><td>1</td><td><code>int</code></td><td>Supports <code>string</code> (byte count), <code>bytes</code>, <code>list</code>, and <code>dict</code>. Errors on other types.</td></tr>
+            <tr><td><code>int(x)</code></td><td>1</td><td><code>int</code></td><td>Converts <code>int</code>, <code>float</code> (truncates), <code>bool</code> (0/1), or strict base-10 <code>string</code> (rejects whitespace/trailing chars).</td></tr>
+            <tr><td><code>float(x)</code></td><td>1</td><td><code>float</code></td><td>Converts <code>int</code>, <code>float</code>, <code>bool</code> (0.0/1.0), or strict decimal/scientific <code>string</code>.</td></tr>
+            <tr><td><code>str(x)</code></td><td>1</td><td><code>string</code></td><td>Formats any value (cycle-safe for recursive lists/dicts via <code>&lt;cycle&gt;</code>).</td></tr>
+            <tr><td><code>bool(x)</code></td><td>1</td><td><code>bool</code></td><td>Returns truthiness of <code>x</code> (<code>null</code>, <code>false</code>, <code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>, <code>{}</code> are <code>false</code>).</td></tr>
+            <tr><td><code>list(x)</code></td><td>1</td><td><code>list</code></td><td>Shallow-copies <code>list</code>, splits <code>string</code> into 1-byte strings, or returns keys of <code>dict</code>.</td></tr>
+            <tr><td><code>dict(x)</code></td><td>1</td><td><code>dict</code></td><td>Shallow-copies <code>dict</code>, or converts a list of <code>[key, value]</code> pairs into a new <code>dict</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="math-and-collections">Math, Ranges, Collections &amp; Low-Level File I/O</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Function</th><th>Args</th><th>Returns</th><th>Behavior &amp; Notes</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>abs(x)</code></td><td>1</td><td><code>int</code> / <code>float</code></td><td>Absolute value of <code>int</code> or <code>float</code>.</td></tr>
+            <tr><td><code>min(a, b)</code></td><td>2</td><td><code>Value</code></td><td>Returns smaller numeric value (compares non-numeric values as equal, returning <code>a</code>).</td></tr>
+            <tr><td><code>max(a, b)</code></td><td>2</td><td><code>Value</code></td><td>Returns larger numeric value (compares non-numeric values as equal, returning <code>a</code>).</td></tr>
+            <tr><td><code>round(x)</code></td><td>1</td><td><code>int</code></td><td>Rounds <code>float</code> to nearest integer via C <code>round()</code>; passes <code>int</code> through.</td></tr>
+            <tr><td><code>range(stop)</code> / <code>range(start, stop, step?)</code></td><td>1..3</td><td><code>list</code></td><td>Generates integer list (overflow-guarded). <code>step</code> defaults to <code>1</code>; errors if <code>step == 0</code>.</td></tr>
+            <tr><td><code>append(list, item)</code></td><td>2</td><td><code>null</code></td><td>Appends <code>item</code> to <code>list</code> in place.</td></tr>
+            <tr><td><code>pop(list)</code></td><td>1</td><td><code>Value</code></td><td>Removes and returns last item from <code>list</code>, or <code>null</code> if empty.</td></tr>
+            <tr><td><code>sort(list)</code></td><td>1</td><td><code>null</code></td><td>In-place ascending bubble sort via numeric comparison.</td></tr>
+            <tr><td><code>reverse(list)</code></td><td>1</td><td><code>null</code></td><td>Reverses <code>list</code> in place.</td></tr>
+            <tr><td><code>keys(dict)</code></td><td>1</td><td><code>list</code></td><td>Returns list of keys in insertion order.</td></tr>
+            <tr><td><code>values(dict)</code></td><td>1</td><td><code>list</code></td><td>Returns list of values in insertion order.</td></tr>
+            <tr><td><code>open(path, mode)</code></td><td>2</td><td><code>file</code></td><td>Opens C <code>FILE*</code> (e.g. <code>"r"</code>, <code>"w"</code>, <code>"a"</code>, <code>"rb"</code>, <code>"wb"</code>). Errors if open fails.</td></tr>
+            <tr><td><code>read(file)</code></td><td>1</td><td><code>string</code></td><td>Reads entire open file from start into string.</td></tr>
+            <tr><td><code>write(file, data)</code></td><td>2</td><td><code>null</code></td><td>Writes <code>str(data)</code> to open file.</td></tr>
+            <tr><td><code>close(file)</code></td><td>1</td><td><code>null</code></td><td>Closes open file handle.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="fn-bytes">Runtime, Binary Buffers, Concurrency &amp; Extensions</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Function</th><th>Args</th><th>Returns</th><th>Behavior &amp; Notes</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>bytes(arg)</code></td><td>1</td><td><code>bytes</code></td><td>Creates mutable byte buffer from: <code>string</code> (UTF-8 bytes), <code>int</code> size <code>0..16777216</code> (16 MiB zero-filled), or <code>list</code> of ints in <code>0..255</code>.</td></tr>
+            <tr><td><code>assert(cond, msg?)</code></td><td>1..2</td><td><code>null</code></td><td>Throws <code>"Assertion failed"</code> or <code>"Assertion failed: &lt;msg&gt;"</code> if <code>cond</code> is falsy.</td></tr>
+            <tr><td><code>collect()</code></td><td>0</td><td><code>int</code></td><td>Forces full tracing garbage collection and returns surviving live heap object count.</td></tr>
+            <tr><td><code>async(fn, data)</code> / <code>async(method, url, body?, timeout_ms?, content_type?)</code></td><td>2..5</td><td>handle</td><td>Spawns isolated CPU worker (max 16) when given a 1-arg function + JSON-serializable data, or async HTTP task (max 8, curl builds) when given HTTP method string.</td></tr>
+            <tr><td><code>await(handle)</code></td><td>1</td><td><code>Value</code></td><td>Waits for CPU task or HTTP task handle, returns result or raises worker/HTTP error.</td></tr>
+            <tr><td><code>native(path)</code></td><td>1</td><td><code>dict</code></td><td>Loads trusted native C plugin ending in <code>.mdyext</code> (calling <code>melody_plugin_v1</code>). Not available inside CPU workers.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="string-methods">2. <code>string</code> Methods (18 Methods)</h2>
+      <p>String positions and lengths operate on UTF-8 bytes (<code>strlen</code>):</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Method</th><th>Returns</th><th>Behavior</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>s.upper()</code> / <code>s.lower()</code></td><td><code>string</code></td><td>ASCII uppercase / lowercase copy.</td></tr>
+            <tr><td><code>s.strip()</code> / <code>s.trim_left()</code> / <code>s.trim_right()</code></td><td><code>string</code></td><td>Trims whitespace from both ends, left, or right.</td></tr>
+            <tr><td><code>s.len()</code></td><td><code>int</code></td><td>Byte length (same as <code>len(s)</code>).</td></tr>
+            <tr><td><code>s.split(sep?)</code></td><td><code>list</code></td><td>Splits by <code>sep</code> (defaults to <code>" "</code>). Raises error if <code>sep == ""</code>.</td></tr>
+            <tr><td><code>s.find(sub)</code></td><td><code>int</code></td><td>Byte index of first occurrence, or <code>-1</code> if absent.</td></tr>
+            <tr><td><code>s.contains(sub)</code></td><td><code>bool</code></td><td><code>true</code> if <code>sub</code> occurs anywhere in <code>s</code>.</td></tr>
+            <tr><td><code>s.startswith(prefix)</code> / <code>s.endswith(suffix)</code></td><td><code>bool</code></td><td>Checks prefix or suffix match.</td></tr>
+            <tr><td><code>s.count(sub)</code></td><td><code>int</code></td><td>Count of non-overlapping occurrences (returns <code>0</code> if <code>sub == ""</code>).</td></tr>
+            <tr><td><code>s.replace(old, new)</code></td><td><code>string</code></td><td>Replaces all occurrences of <code>old</code> with <code>new</code>. Errors if <code>old == ""</code>.</td></tr>
+            <tr><td><code>s.substring(start, end?)</code></td><td><code>string</code></td><td>Slice <code>[start, end)</code> clamped to <code>[0, len(s)]</code>; returns <code>""</code> if <code>start &gt;= end</code>.</td></tr>
+            <tr><td><code>s.pad_left(width, char?)</code> / <code>s.pad_right(width, char?)</code></td><td><code>string</code></td><td>Pads to <code>width</code> using first byte of <code>char</code> (default <code>" "</code>).</td></tr>
+            <tr><td><code>s.join(list)</code></td><td><code>string</code></td><td>Joins elements of <code>list</code> (stringified with <code>str()</code>) using <code>s</code> as separator.</td></tr>
+            <tr><td><code>s.format(args...)</code></td><td><code>string</code></td><td>Replaces sequential <code>{}</code> placeholders with <code>str(arg)</code>. Extra args ignored; unmatched <code>{}</code> kept literal.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="list-methods">3. <code>list</code> Methods (7 Methods)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Method</th><th>Returns</th><th>Behavior</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>xs.append(item)</code></td><td><code>null</code></td><td>Appends <code>item</code> to end of list in place.</td></tr>
+            <tr><td><code>xs.pop()</code></td><td><code>Value</code></td><td>Removes and returns last item, or <code>null</code> if empty.</td></tr>
+            <tr><td><code>xs.insert(index, item)</code></td><td><code>null</code></td><td>Inserts <code>item</code> at 0-based <code>index</code> (ensure <code>0 &lt;= index &lt;= len(xs)</code>).</td></tr>
+            <tr><td><code>xs.sort()</code></td><td><code>null</code></td><td>Sorts list in place (ascending).</td></tr>
+            <tr><td><code>xs.reverse()</code></td><td><code>null</code></td><td>Reverses list in place.</td></tr>
+            <tr><td><code>xs.len()</code></td><td><code>int</code></td><td>Number of items in list.</td></tr>
+            <tr><td><code>xs.join(sep?)</code></td><td><code>string</code></td><td>Joins stringified elements using optional <code>sep</code> (default <code>""</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="dict-methods">4. <code>dict</code> Methods (5 Methods)</h2>
+      <p>
+        Note: When calling <code>d.name(...)</code> on a dictionary, Melody first checks whether <code>d</code> contains a callable entry named <code>"name"</code> (which powers module calls like <code>math.sqrt(9)</code> and library exports). Otherwise it dispatches to these built-in dict methods:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Method</th><th>Returns</th><th>Behavior</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>d.keys()</code></td><td><code>list</code></td><td>Returns list of keys in insertion order.</td></tr>
+            <tr><td><code>d.values()</code></td><td><code>list</code></td><td>Returns list of values in insertion order.</td></tr>
+            <tr><td><code>d.get(key, default?)</code></td><td><code>Value</code></td><td>Returns value for <code>key</code> if present, otherwise <code>default</code> (or <code>null</code> if omitted).</td></tr>
+            <tr><td><code>d.has(key)</code></td><td><code>bool</code></td><td><code>true</code> if <code>key</code> exists in <code>d</code>.</td></tr>
+            <tr><td><code>d.len()</code></td><td><code>int</code></td><td>Number of entries in <code>d</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="bytes-access">5. Working with <code>bytes</code></h2>
+      <p><code>bytes</code> values support <code>len(b)</code>, bracket reading <code>b[i]</code> (returning <code>0..255</code>, negative indices supported), and bracket writing <code>b[i] = byte_int</code> (<code>0..255</code>). They do not have methods:</p>
+      <pre><code class="language-melody">let buf = bytes([0, 1, 255])
+buf[1] = 127
+print(len(buf), buf[0], buf[1], buf[-1])   # 3 0 127 255</code></pre>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

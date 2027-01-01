@@ -1,0 +1,7 @@
+fn reading_seconds(words: int): int {
+    return (words * 60 + 199) / 200
+}
+
+fn scale(input_value: float, factor: float): float {
+    return input_value * factor
+}

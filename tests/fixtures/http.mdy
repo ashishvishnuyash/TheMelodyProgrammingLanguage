@@ -1,0 +1,38 @@
+let http = import("http")
+let cli = import("cli")
+let agent = import("agent")
+cli.option("--port","Test HTTP server",0)
+cli.option("--tls","Untrusted HTTPS server",0)
+let config = cli.parse()
+let url = "http://127.0.0.1:" + str(config.port)
+let tasks = []
+for (i = 0; i < 8; i += 1) {
+    tasks.append(async("GET",url + "/concurrent",null,4000))
+}
+for (task in tasks) { assert(await(task).status == 200) }
+let echo = http.await(http.start("POST",url + "/echo",bytes([255,0,66]),2000,"application/octet-stream"))
+assert(len(echo.bytes) == 3 && echo.bytes[0] == 255 && echo.bytes[1] == 0)
+fn fails(task, expected) {
+    try { http.await(task) } catch (err) {
+        assert(err.lower().contains(expected), err)
+        return true
+    }
+    return false
+}
+let paused = http.start("GET",url + "/slow",null,3000)
+http.cancel(paused)
+assert(fails(paused, "cancelled"))
+assert(fails(http.start("GET",url + "/slow",null,50),"timeout"))
+assert(fails(http.start("GET",url + "/disconnect"), "http"))
+assert(fails(http.start("GET","https://127.0.0.1:" + str(config.tls)), "certificate"))
+let tokens = []
+fn receive(chunk) { tokens.append(chunk) return true }
+let plan = agent.ollama_stream("test",config.port,receive,2000)
+assert(plan("hi",[],[]).answer == "hello")
+assert(len(tokens) == 2)
+fn stop(chunk) { return false }
+let cancelled = agent.ollama_stream("test",config.port,stop,2000)
+let caught = false
+try { cancelled("hi",[],[]) } catch (err) { caught = err == "Generation cancelled" }
+assert(caught)
+print("Async HTTP, TLS rejection, streaming and cancellation passed")

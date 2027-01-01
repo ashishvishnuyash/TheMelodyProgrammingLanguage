@@ -1,4 +1,5 @@
 #include "interpreter.h"
+#include "melody_plugin.h"
 #include "net.h"
 #include "os_module.h"
 #include "time_module.h"
@@ -12,6 +13,7 @@
 #include "url_module.h"
 #include "log_module.h"
 #include "env_module.h"
+#include "ui_module.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,9 +24,32 @@
 
 /* ========== Error Reporting ========== */
 
-static Interpreter* g_interp = NULL;
+static _Thread_local Interpreter* g_interp = NULL;
 
-static Value* g_argv_list = NULL;
+/* Functions and classes borrow their parameters and bodies from the AST.
+   Keep those trees alive across imports and successive REPL commands. */
+typedef struct SourceUnit {
+    ASTNode* program;
+    char* path;
+    struct SourceUnit* next;
+} SourceUnit;
+
+static ASTNode* parse_unit(Interpreter* interp, const char* source, const char* path) {
+    SourceUnit* unit = calloc(1, sizeof(*unit));
+    if (!unit) runtime_error(0, "Out of memory");
+    unit->path = melody_strdup(path);
+    Lexer* lex = lexer_new(source);
+    Token* tokens = lexer_tokenize(lex);
+    unit->program = parse_file(tokens, lexer_token_count(lex), unit->path);
+    lexer_free(lex);
+    unit->next = interp->units;
+    interp->units = unit;
+    return unit->program;
+}
+
+static void register_builtins(Env* env);
+
+static _Thread_local Value* g_argv_list = NULL;
 
 void interp_set_argv(int argc, char** argv) {
     g_argv_list = value_new_list();
@@ -34,7 +59,7 @@ void interp_set_argv(int argc, char** argv) {
 
 Value* interp_get_argv(void) {
     if (!g_argv_list) {
-        g_argv_list = value_new_list();
+        heap_cache(&g_argv_list, value_new_list());
     }
     return g_argv_list;
 }
@@ -46,6 +71,12 @@ void runtime_error(int line, const char* fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
 
+    ASTNode* origin = g_interp ? g_interp->active : NULL;
+    if (origin && origin->file) {
+        char message[sizeof buf];
+        memcpy(message, buf, sizeof buf);
+        snprintf(buf, sizeof buf, "%.*s:%d:%d: %.*s", 190, origin->file, line ? line : origin->line, origin->col, 280, message);
+    }
     if (g_interp && g_interp->try_stack) {
         char msg[640];
         if (line > 0)
@@ -92,6 +123,7 @@ static Value* builtin_len(Value** args, int argc) {
     Value* v = args[0];
     switch (v->type) {
         case VAL_STRING: return value_new_int((long long)strlen(v->as.string));
+        case VAL_BYTES:  return value_new_int((long long)v->as.bytes.len);
         case VAL_LIST:   return value_new_int(v->as.list.count);
         case VAL_DICT:   return value_new_int(v->as.dict.count);
         default:
@@ -187,6 +219,8 @@ static Value* builtin_round(Value** args, int argc) {
 }
 
 static Value* builtin_range(Value** args, int argc) {
+    for (int i=0; i<argc; i++)
+        if (args[i]->type != VAL_INT) runtime_error(0,"range() expects integers");
     long long start = 0, end = 0, step = 1;
     if (argc == 1) {
         end = args[0]->as.integer;
@@ -203,12 +237,9 @@ static Value* builtin_range(Value** args, int argc) {
     if (step == 0) runtime_error(0, "range() step cannot be 0");
 
     Value* list = value_new_list();
-    if (step > 0) {
-        for (long long i = start; i < end; i += step)
-            list_append(list, value_new_int(i));
-    } else {
-        for (long long i = start; i > end; i += step)
-            list_append(list, value_new_int(i));
+    for (long long i = start; step > 0 ? i < end : i > end;) {
+        list_append(list, value_new_int(i));
+        if (__builtin_add_overflow(i, step, &i)) break;
     }
     return list;
 }
@@ -233,6 +264,7 @@ static Value* builtin_read(Value** args, int argc) {
     if (argc != 1) runtime_error(0, "read() takes 1 argument");
     if (args[0]->type != VAL_FILE) runtime_error(0, "read() requires file argument");
     FILE* f = args[0]->as.file;
+    if (!f) runtime_error(0, "Cannot read a closed file");
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
     rewind(f);
@@ -245,6 +277,7 @@ static Value* builtin_read(Value** args, int argc) {
 static Value* builtin_write(Value** args, int argc) {
     if (argc != 2) runtime_error(0, "write() takes 2 arguments");
     if (args[0]->type != VAL_FILE) runtime_error(0, "write() requires file argument");
+    if (!args[0]->as.file) runtime_error(0, "Cannot write a closed file");
     char* content = value_to_string(args[1]);
     fprintf(args[0]->as.file, "%s", content);
     free(content);
@@ -481,7 +514,7 @@ static Value* builtin_math_fabs(Value** args, int argc) {
 }
 
 static Value* create_math_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "sin",   builtin_math_sin,   1, 1);
@@ -502,7 +535,7 @@ static Value* create_math_module(void) {
     module_add_float(mod, "pi", M_PI);
     module_add_float(mod, "e",  M_E);
     module_add_float(mod, "inf", INFINITY);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }
 
@@ -553,7 +586,7 @@ static Value* builtin_random_seed(Value** args, int argc) {
 }
 
 static Value* create_random_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     static int seeded = 0;
     if (!seeded) { srand((unsigned int)time(NULL)); seeded = 1; }
@@ -563,7 +596,7 @@ static Value* create_random_module(void) {
     module_add_fn(mod, "choice",  builtin_random_choice,  1, 1);
     module_add_fn(mod, "shuffle", builtin_random_shuffle, 1, 1);
     module_add_fn(mod, "seed",    builtin_random_seed,    1, 1);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }
 
@@ -574,11 +607,14 @@ static Value* builtin_file_read(Value** args, int argc) {
         runtime_error(0, "file.read() requires a string path");
     FILE* f = fopen(args[0]->as.string, "rb");
     if (!f) runtime_error(0, "file.read(): cannot open '%s'", args[0]->as.string);
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
+    long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
     rewind(f);
-    char* buf = (char*)malloc(size + 1);
-    fread(buf, 1, size, f);
+    char* buf = size >= 0 ? malloc((size_t)size + 1) : NULL;
+    if (!buf || fread(buf, 1, (size_t)size, f) != (size_t)size) {
+        free(buf);
+        fclose(f);
+        runtime_error(0, "file.read(): cannot read '%s'", args[0]->as.string);
+    }
     buf[size] = '\0';
     fclose(f);
     return value_new_string_take(buf);
@@ -589,8 +625,8 @@ static Value* builtin_file_write(Value** args, int argc) {
         runtime_error(0, "file.write() requires path and content strings");
     FILE* f = fopen(args[0]->as.string, "wb");
     if (!f) runtime_error(0, "file.write(): cannot open '%s'", args[0]->as.string);
-    fputs(args[1]->as.string, f);
-    fclose(f);
+    int failed = fputs(args[1]->as.string, f) == EOF;
+    if (fclose(f) || failed) runtime_error(0, "file.write(): cannot write '%s'", args[0]->as.string);
     return value_new_null();
 }
 
@@ -630,7 +666,7 @@ static Value* builtin_file_append(Value** args, int argc) {
 }
 
 static Value* create_file_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "read",      builtin_file_read,      1, 1);
@@ -638,7 +674,7 @@ static Value* create_file_module(void) {
     module_add_fn(mod, "append",    builtin_file_append,    2, 2);
     module_add_fn(mod, "exists",    builtin_file_exists,    1, 1);
     module_add_fn(mod, "readlines", builtin_file_readlines, 1, 1);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }
 
@@ -647,7 +683,7 @@ static Value* create_file_module(void) {
 typedef struct {
     const char* src;
     int pos;
-    int len;
+    int len, depth;
 } JsonParser;
 
 static void json_skip_ws(JsonParser* p) {
@@ -656,6 +692,42 @@ static void json_skip_ws(JsonParser* p) {
 }
 
 static Value* json_parse_value(JsonParser* p); /* forward decl */
+
+static unsigned json_hex4(JsonParser* p) {
+    if (p->len - p->pos <= 4) runtime_error(0, "json.parse(): incomplete Unicode escape");
+    unsigned code = 0;
+    for (int i = 0; i < 4; i++) {
+        unsigned char ch = p->src[++p->pos];
+        if (!isxdigit(ch)) runtime_error(0, "json.parse(): invalid Unicode escape");
+        code = code * 16 + (isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10);
+    }
+    return code;
+}
+
+static void json_unicode(JsonParser* p, StringBuilder* sb) {
+    unsigned cp = json_hex4(p);
+    if (cp >= 0xd800 && cp <= 0xdbff) {
+        if (strncmp(p->src + p->pos + 1, "\\u", 2))
+            runtime_error(0, "json.parse(): missing low surrogate");
+        p->pos += 2;
+        unsigned low = json_hex4(p);
+        if (low < 0xdc00 || low > 0xdfff) runtime_error(0, "json.parse(): invalid low surrogate");
+        cp = 0x10000 + (cp - 0xd800) * 1024 + low - 0xdc00;
+    }
+    if (!cp || (cp >= 0xdc00 && cp <= 0xdfff))
+        runtime_error(0, "json.parse(): unsupported Unicode value");
+    if (cp < 128) {
+        sb_append_char(sb, (char)cp);
+        return;
+    }
+    int shift = cp < 0x800 ? 6 : cp < 0x10000 ? 12 : 18;
+    unsigned lead = shift == 6 ? 0xc0 : shift == 12 ? 0xe0 : 0xf0;
+    sb_append_char(sb, (char)(lead | (cp >> shift)));
+    while (shift) {
+        shift -= 6;
+        sb_append_char(sb, (char)(0x80 | ((cp >> shift) & 63)));
+    }
+}
 
 static Value* json_parse_string(JsonParser* p) {
     p->pos++; /* skip opening " */
@@ -673,26 +745,16 @@ static Value* json_parse_string(JsonParser* p) {
                 case 'r':  sb_append_char(&sb, '\r'); break;
                 case 'b':  sb_append_char(&sb, '\b'); break;
                 case 'f':  sb_append_char(&sb, '\f'); break;
-                case 'u': {
-                    /* \uXXXX — decode to ASCII range only */
-                    if (p->pos + 4 < p->len) {
-                        char hex[5] = { p->src[p->pos+1], p->src[p->pos+2],
-                                        p->src[p->pos+3], p->src[p->pos+4], '\0' };
-                        unsigned int cp = (unsigned int)strtoul(hex, NULL, 16);
-                        p->pos += 4;
-                        if (cp < 128) sb_append_char(&sb, (char)cp);
-                        else sb_append_char(&sb, '?');
-                    }
-                    break;
-                }
-                default: sb_append_char(&sb, p->src[p->pos]); break;
+                case 'u': json_unicode(p, &sb); break;
+                default: runtime_error(0, "json.parse(): invalid escape");
             }
         } else {
             sb_append_char(&sb, p->src[p->pos]);
         }
         p->pos++;
     }
-    if (p->pos < p->len) p->pos++; /* skip closing " */
+    if (p->pos >= p->len) runtime_error(0, "json.parse(): unterminated string");
+    p->pos++;
     return value_new_string_take(sb_finish(&sb));
 }
 
@@ -736,7 +798,8 @@ static Value* json_parse_array(JsonParser* p) {
         break;
     }
     json_skip_ws(p);
-    if (p->pos < p->len && p->src[p->pos] == ']') p->pos++;
+    if (p->pos >= p->len || p->src[p->pos] != ']') runtime_error(0, "json.parse(): expected ']'");
+    p->pos++;
     return list;
 }
 
@@ -751,7 +814,8 @@ static Value* json_parse_object(JsonParser* p) {
             runtime_error(0, "json.parse(): expected string key");
         Value* key = json_parse_string(p);
         json_skip_ws(p);
-        if (p->pos < p->len && p->src[p->pos] == ':') p->pos++;
+        if (p->pos >= p->len || p->src[p->pos] != ':') runtime_error(0, "json.parse(): expected ':'");
+        p->pos++;
         Value* val = json_parse_value(p);
         dict_set(dict, key, val);
         json_skip_ws(p);
@@ -759,11 +823,19 @@ static Value* json_parse_object(JsonParser* p) {
         break;
     }
     json_skip_ws(p);
-    if (p->pos < p->len && p->src[p->pos] == '}') p->pos++;
+    if (p->pos >= p->len || p->src[p->pos] != '}') runtime_error(0, "json.parse(): expected '}'");
+    p->pos++;
     return dict;
 }
 
+static Value* json_inner(JsonParser* p);
 static Value* json_parse_value(JsonParser* p) {
+    if (++p->depth>128) runtime_error(0,"json.parse(): data too deep");
+    Value* result=json_inner(p);
+    p->depth--;
+    return result;
+}
+static Value* json_inner(JsonParser* p) {
     json_skip_ws(p);
     if (p->pos >= p->len)
         runtime_error(0, "json.parse(): unexpected end of input");
@@ -783,7 +855,11 @@ static Value* json_parse_value(JsonParser* p) {
 }
 
 /* JSON stringify */
-static void json_stringify_value(StringBuilder* sb, Value* v) {
+static void json_stringify_value(StringBuilder* sb, Value* v, int depth) {
+    if (depth>128) {
+        free(sb_finish(sb));
+        runtime_error(0,"json.stringify(): cyclic or too deep");
+    }
     char buf[64];
     switch (v->type) {
         case VAL_NULL: sb_append(sb, "null"); break;
@@ -793,7 +869,9 @@ static void json_stringify_value(StringBuilder* sb, Value* v) {
             sb_append(sb, buf);
             break;
         case VAL_FLOAT:
-            snprintf(buf, sizeof(buf), "%g", v->as.floating);
+            if (!isfinite(v->as.floating)) runtime_error(0, "Nonfinite JSON number");
+            snprintf(buf, sizeof(buf), "%.17g", v->as.floating);
+            if (!strpbrk(buf, ".eE")) strcat(buf, ".0");
             sb_append(sb, buf);
             break;
         case VAL_STRING: {
@@ -817,7 +895,7 @@ static void json_stringify_value(StringBuilder* sb, Value* v) {
             sb_append_char(sb, '[');
             for (int i = 0; i < v->as.list.count; i++) {
                 if (i > 0) sb_append_char(sb, ',');
-                json_stringify_value(sb, v->as.list.items[i]);
+                json_stringify_value(sb, v->as.list.items[i],depth+1);
             }
             sb_append_char(sb, ']');
             break;
@@ -827,7 +905,7 @@ static void json_stringify_value(StringBuilder* sb, Value* v) {
                 if (i > 0) sb_append_char(sb, ',');
                 /* Keys: convert to string if needed */
                 if (v->as.dict.keys[i]->type == VAL_STRING) {
-                    json_stringify_value(sb, v->as.dict.keys[i]);
+                    json_stringify_value(sb, v->as.dict.keys[i],depth+1);
                 } else {
                     char* ks = value_to_string(v->as.dict.keys[i]);
                     sb_append_char(sb, '"');
@@ -836,7 +914,7 @@ static void json_stringify_value(StringBuilder* sb, Value* v) {
                     free(ks);
                 }
                 sb_append_char(sb, ':');
-                json_stringify_value(sb, v->as.dict.values[i]);
+                json_stringify_value(sb, v->as.dict.values[i],depth+1);
             }
             sb_append_char(sb, '}');
             break;
@@ -849,7 +927,7 @@ static void json_stringify_value(StringBuilder* sb, Value* v) {
 static Value* builtin_json_parse(Value** args, int argc) {
     if (args[0]->type != VAL_STRING)
         runtime_error(0, "json.parse() requires a string argument");
-    JsonParser p = { args[0]->as.string, 0, (int)strlen(args[0]->as.string) };
+    JsonParser p = { args[0]->as.string, 0, (int)strlen(args[0]->as.string), 0 };
     Value* result = json_parse_value(&p);
     json_skip_ws(&p);
     if (p.pos != p.len)
@@ -860,21 +938,23 @@ static Value* builtin_json_parse(Value** args, int argc) {
 static Value* builtin_json_stringify(Value** args, int argc) {
     StringBuilder sb;
     sb_init(&sb);
-    json_stringify_value(&sb, args[0]);
+    json_stringify_value(&sb, args[0],1);
     return value_new_string_take(sb_finish(&sb));
 }
 
 static Value* create_json_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "parse",     builtin_json_parse,     1, 1);
     module_add_fn(mod, "stringify", builtin_json_stringify, 1, 1);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }
 
 /* ========== Method Dispatch ========== */
+
+#include "tasks.inc"
 
 static Value* call_string_method(Value* obj, const char* method, Value** args, int argc) {
     if (strcmp(method, "upper") == 0) {
@@ -889,14 +969,15 @@ static Value* call_string_method(Value* obj, const char* method, Value** args, i
     }
     if (strcmp(method, "strip") == 0) {
         const char* start = obj->as.string;
-        const char* end = start + strlen(start) - 1;
+        const char* end = start + strlen(start);
         while (*start && isspace((unsigned char)*start)) start++;
-        while (end > start && isspace((unsigned char)*end)) end--;
-        return value_new_string_take(melody_strndup(start, end - start + 1));
+        while (end > start && isspace((unsigned char)end[-1])) end--;
+        return value_new_string_take(melody_strndup(start, end - start));
     }
     if (strcmp(method, "split") == 0) {
         const char* sep = " ";
         if (argc >= 1 && args[0]->type == VAL_STRING) sep = args[0]->as.string;
+        if (!*sep) runtime_error(0, "split() requires a nonempty separator");
         Value* list = value_new_list();
         char* str = melody_strdup(obj->as.string);
         int sep_len = (int)strlen(sep);
@@ -928,6 +1009,7 @@ static Value* call_string_method(Value* obj, const char* method, Value** args, i
         const char* old = args[0]->as.string;
         const char* new_s = args[1]->as.string;
         int old_len = (int)strlen(old);
+        if (!old_len) runtime_error(0, "replace() requires a nonempty search string");
         int new_len = (int)strlen(new_s);
         /* Count occurrences */
         int count = 0;
@@ -1225,6 +1307,9 @@ static Value* numeric_binary(TokenType op, Value* left, Value* right, int line) 
         }
     } else {
         long long a = left->as.integer, b = right->as.integer;
+        if (a == LLONG_MIN && b == -1 &&
+            (op == TOK_SLASH || op == TOK_FLOOR_DIV || op == TOK_PERCENT))
+            runtime_error(line, "Integer division overflow");
         switch (op) {
             case TOK_PLUS:      return value_new_int(a + b);
             case TOK_MINUS:     return value_new_int(a - b);
@@ -1378,7 +1463,9 @@ static Value* eval_unary(Interpreter* interp, ASTNode* node) {
 
 static Value* eval_assign(Interpreter* interp, ASTNode* node) {
     Value* val = eval(interp, node->data.assign.value);
-    env_set(interp->env, node->data.assign.target->data.identifier, val);
+    const char* name = node->data.assign.target->data.identifier;
+    if (node->data.assign.local) env_bind(interp->env, name, val, node->annotation);
+    else env_set(interp->env, name, val);
     return val;
 }
 
@@ -1426,9 +1513,18 @@ static Value* eval_index(Interpreter* interp, ASTNode* node) {
     Value* idx = eval(interp, node->data.index.index);
     int line = node->line;
 
+    if (obj->type == VAL_HANDLE && obj->as.handle.dispatch)
+        return obj->as.handle.dispatch(obj,NULL,&idx,1);
+    if (obj->type == VAL_BYTES) {
+        if (idx->type!=VAL_INT) runtime_error(line,"Expected byte offset");
+        long long i=idx->as.integer;
+        if (i<0) i+=(long long)obj->as.bytes.len;
+        if (i<0 || (size_t)i>=obj->as.bytes.len) runtime_error(line,"Byte index out of bounds");
+        return value_new_int(obj->as.bytes.data[i]);
+    }
     if (obj->type == VAL_LIST) {
         if (idx->type != VAL_INT) runtime_error(line, "List index must be integer");
-        int i = (int)idx->as.integer;
+        long long i = idx->as.integer;
         if (i < 0) i += obj->as.list.count; /* negative indexing */
         if (i < 0 || i >= obj->as.list.count) runtime_error(line, "List index out of bounds");
         return obj->as.list.items[i];
@@ -1440,7 +1536,7 @@ static Value* eval_index(Interpreter* interp, ASTNode* node) {
     }
     if (obj->type == VAL_STRING) {
         if (idx->type != VAL_INT) runtime_error(line, "String index must be integer");
-        int i = (int)idx->as.integer;
+        long long i = idx->as.integer;
         int len = (int)strlen(obj->as.string);
         if (i < 0) i += len;
         if (i < 0 || i >= len) runtime_error(line, "String index out of bounds");
@@ -1472,9 +1568,19 @@ static Value* eval_index_assign(Interpreter* interp, ASTNode* node) {
     Value* val = eval(interp, node->data.index_assign.value);
     int line = node->line;
 
+    if (obj->type == VAL_BYTES) {
+        if (idx->type!=VAL_INT) runtime_error(line,"Expected byte offset");
+        long long i=idx->as.integer;
+        if (i<0) i+=(long long)obj->as.bytes.len;
+        if (i<0 || (size_t)i>=obj->as.bytes.len) runtime_error(line,"Byte index out of bounds");
+        if (val->type!=VAL_INT || val->as.integer<0 || val->as.integer>255)
+            runtime_error(line,"Expected byte in 0..255");
+        obj->as.bytes.data[i]=(unsigned char)val->as.integer;
+        return value_new_int(obj->as.bytes.data[i]);
+    }
     if (obj->type == VAL_LIST) {
         if (idx->type != VAL_INT) runtime_error(line, "List index must be integer");
-        int i = (int)idx->as.integer;
+        long long i = idx->as.integer;
         if (i < 0) i += obj->as.list.count;
         if (i < 0 || i >= obj->as.list.count) runtime_error(line, "List index out of bounds");
         obj->as.list.items[i] = val;
@@ -1512,14 +1618,16 @@ static Value* eval_func_call(Interpreter* interp, ASTNode* node) {
     /* Evaluate arguments */
     Value** args = NULL;
     if (argc > 0) {
-        args = (Value**)malloc(sizeof(Value*) * argc);
+        args = (Value**)((HeapNode*)heap_new(sizeof(HeapNode) + sizeof(Value*) * argc, HEAP_TEMP) + 1);
         for (int i = 0; i < argc; i++)
             args[i] = eval(interp, node->data.call.args[i]);
     }
 
     Value* result = NULL;
 
-    if (callee->type == VAL_BUILTIN) {
+    if (callee->type == VAL_HANDLE && callee->as.handle.dispatch) {
+        result = callee->as.handle.dispatch(callee,"",args,argc);
+    } else if (callee->type == VAL_BUILTIN) {
         /* Arity check */
         if (callee->as.builtin.min_args >= 0 && argc < callee->as.builtin.min_args)
             runtime_error(line, "'%s' expects at least %d arguments, got %d",
@@ -1537,7 +1645,7 @@ static Value* eval_func_call(Interpreter* interp, ASTNode* node) {
         /* Create new scope with closure as parent */
         Env* func_env = env_new(callee->as.func.closure);
         for (int i = 0; i < argc; i++)
-            env_set_local(func_env, callee->as.func.params[i], args[i]);
+            env_bind(func_env, callee->as.func.params[i], args[i], callee->as.func.body->param_types ? callee->as.func.body->param_types[i] : NULL);
 
         /* Execute body */
         Env* saved_env = interp->env;
@@ -1549,7 +1657,6 @@ static Value* eval_func_call(Interpreter* interp, ASTNode* node) {
         if (interp->signal == SIG_RETURN)
             interp->signal = SIG_NONE;
 
-        env_decref(func_env);
     }
     else if (callee->type == VAL_CLASS) {
         /* Class instantiation: ClassName(args...) */
@@ -1566,10 +1673,10 @@ static Value* eval_func_call(Interpreter* interp, ASTNode* node) {
 
             Env* init_env = env_new(init_method->as.func.closure);
             /* Bind self */
-            env_set_local(init_env, init_method->as.func.params[0], instance);
+            env_bind(init_env, init_method->as.func.params[0], instance, init_method->as.func.body->param_types ? init_method->as.func.body->param_types[0] : NULL);
             /* Bind remaining params */
             for (int i = 0; i < argc; i++)
-                env_set_local(init_env, init_method->as.func.params[i + 1], args[i]);
+                env_bind(init_env, init_method->as.func.params[i + 1], args[i], init_method->as.func.body->param_types ? init_method->as.func.body->param_types[i + 1] : NULL);
 
             /* Set "super" so init can call super.init() */
             if (callee->as.klass.superclass)
@@ -1580,7 +1687,7 @@ static Value* eval_func_call(Interpreter* interp, ASTNode* node) {
             eval(interp, init_method->as.func.body);
             interp->env = saved;
             if (interp->signal == SIG_RETURN) interp->signal = SIG_NONE;
-            env_decref(init_env);
+
         }
         result = instance;
     }
@@ -1588,7 +1695,6 @@ static Value* eval_func_call(Interpreter* interp, ASTNode* node) {
         runtime_error(line, "Cannot call value of type '%s'", value_type_name(callee));
     }
 
-    free(args);
     return result ? result : value_new_null();
 }
 
@@ -1599,13 +1705,17 @@ static Value* eval_method_call(Interpreter* interp, ASTNode* node) {
 
     Value** args = NULL;
     if (argc > 0) {
-        args = (Value**)malloc(sizeof(Value*) * argc);
+        args = (Value**)((HeapNode*)heap_new(sizeof(HeapNode) + sizeof(Value*) * argc, HEAP_TEMP) + 1);
         for (int i = 0; i < argc; i++)
             args[i] = eval(interp, node->data.method.args[i]);
     }
 
     Value* result = NULL;
     switch (obj->type) {
+        case VAL_HANDLE:
+            if (!obj->as.handle.dispatch) runtime_error(node->line,"Handle has no methods");
+            result = obj->as.handle.dispatch(obj,method,args,argc);
+            break;
         case VAL_STRING: result = call_string_method(obj, method, args, argc); break;
         case VAL_LIST:   result = call_list_method(obj, method, args, argc); break;
         case VAL_DICT: {
@@ -1625,13 +1735,13 @@ static Value* eval_method_call(Interpreter* interp, ASTNode* node) {
                                   entry->as.func.name, entry->as.func.param_count, argc);
                 Env* fn_env = env_new(entry->as.func.closure);
                 for (int i = 0; i < argc; i++)
-                    env_set_local(fn_env, entry->as.func.params[i], args[i]);
+                    env_bind(fn_env, entry->as.func.params[i], args[i], entry->as.func.body->param_types ? entry->as.func.body->param_types[i] : NULL);
                 Env* saved = interp->env;
                 interp->env = fn_env;
                 result = eval(interp, entry->as.func.body);
                 interp->env = saved;
                 if (interp->signal == SIG_RETURN) interp->signal = SIG_NONE;
-                env_decref(fn_env);
+
             } else {
                 result = call_dict_method(obj, method, args, argc);
             }
@@ -1651,9 +1761,9 @@ static Value* eval_method_call(Interpreter* interp, ASTNode* node) {
                               func->as.func.param_count - 1, argc);
 
             Env* method_env = env_new(func->as.func.closure);
-            env_set_local(method_env, func->as.func.params[0], obj); /* self */
+            env_bind(method_env, func->as.func.params[0], obj, func->as.func.body->param_types ? func->as.func.body->param_types[0] : NULL); /* self */
             for (int i = 0; i < argc; i++)
-                env_set_local(method_env, func->as.func.params[i + 1], args[i]);
+                env_bind(method_env, func->as.func.params[i + 1], args[i], func->as.func.body->param_types ? func->as.func.body->param_types[i + 1] : NULL);
 
             /* Set super */
             if (obj->as.object.klass->as.klass.superclass)
@@ -1664,7 +1774,7 @@ static Value* eval_method_call(Interpreter* interp, ASTNode* node) {
             result = eval(interp, func->as.func.body);
             interp->env = saved;
             if (interp->signal == SIG_RETURN) interp->signal = SIG_NONE;
-            env_decref(method_env);
+
             break;
         }
         case VAL_CLASS: {
@@ -1682,7 +1792,7 @@ static Value* eval_method_call(Interpreter* interp, ASTNode* node) {
 
             Env* method_env = env_new(func->as.func.closure);
             for (int i = 0; i < argc; i++)
-                env_set_local(method_env, func->as.func.params[i], args[i]);
+                env_bind(method_env, func->as.func.params[i], args[i], func->as.func.body->param_types ? func->as.func.body->param_types[i] : NULL);
 
             /* Set super to the parent's parent for chained super calls */
             if (obj->as.klass.superclass)
@@ -1693,14 +1803,13 @@ static Value* eval_method_call(Interpreter* interp, ASTNode* node) {
             result = eval(interp, func->as.func.body);
             interp->env = saved;
             if (interp->signal == SIG_RETURN) interp->signal = SIG_NONE;
-            env_decref(method_env);
+
             break;
         }
         default:
             runtime_error(node->line, "Type '%s' has no methods", value_type_name(obj));
     }
 
-    free(args);
     return result ? result : value_new_null();
 }
 
@@ -1715,11 +1824,13 @@ static Value* eval_if(Interpreter* interp, ASTNode* node) {
 }
 
 static Value* eval_while(Interpreter* interp, ASTNode* node) {
+    size_t checkpoint = heap_frame();
     while (1) {
+        heap_restore(checkpoint);
         Value* cond = eval(interp, node->data.while_loop.condition);
         if (!value_is_truthy(cond)) break;
 
-        eval(interp, node->data.while_loop.body);
+        Value* result = eval(interp, node->data.while_loop.body);
 
         if (interp->signal == SIG_BREAK) {
             interp->signal = SIG_NONE;
@@ -1729,7 +1840,7 @@ static Value* eval_while(Interpreter* interp, ASTNode* node) {
             interp->signal = SIG_NONE;
             continue;
         }
-        if (interp->signal == SIG_RETURN) break;
+        if (interp->signal == SIG_RETURN) return result;
     }
     return value_new_null();
 }
@@ -1737,11 +1848,13 @@ static Value* eval_while(Interpreter* interp, ASTNode* node) {
 static Value* eval_for(Interpreter* interp, ASTNode* node) {
     eval(interp, node->data.for_loop.init);
 
+    size_t checkpoint = heap_frame();
     while (1) {
+        heap_restore(checkpoint);
         Value* cond = eval(interp, node->data.for_loop.condition);
         if (!value_is_truthy(cond)) break;
 
-        eval(interp, node->data.for_loop.body);
+        Value* result = eval(interp, node->data.for_loop.body);
 
         if (interp->signal == SIG_BREAK) {
             interp->signal = SIG_NONE;
@@ -1750,7 +1863,7 @@ static Value* eval_for(Interpreter* interp, ASTNode* node) {
         if (interp->signal == SIG_CONTINUE) {
             interp->signal = SIG_NONE;
         }
-        if (interp->signal == SIG_RETURN) break;
+        if (interp->signal == SIG_RETURN) return result;
 
         eval(interp, node->data.for_loop.increment);
     }
@@ -1761,36 +1874,40 @@ static Value* eval_for_in(Interpreter* interp, ASTNode* node) {
     Value* iterable = eval(interp, node->data.for_in.iterable);
     const char* var = node->data.for_in.var_name;
 
+    size_t checkpoint = heap_frame();
     if (iterable->type == VAL_LIST) {
         for (int i = 0; i < iterable->as.list.count; i++) {
+            heap_restore(checkpoint);
             env_set(interp->env, var, iterable->as.list.items[i]);
-            eval(interp, node->data.for_in.body);
+            Value* result = eval(interp, node->data.for_in.body);
 
             if (interp->signal == SIG_BREAK) { interp->signal = SIG_NONE; break; }
             if (interp->signal == SIG_CONTINUE) { interp->signal = SIG_NONE; continue; }
-            if (interp->signal == SIG_RETURN) break;
+            if (interp->signal == SIG_RETURN) return result;
         }
     }
     else if (iterable->type == VAL_STRING) {
         int len = (int)strlen(iterable->as.string);
         for (int i = 0; i < len; i++) {
             char s[2] = { iterable->as.string[i], '\0' };
+            heap_restore(checkpoint);
             env_set(interp->env, var, value_new_string(s));
-            eval(interp, node->data.for_in.body);
+            Value* result = eval(interp, node->data.for_in.body);
 
             if (interp->signal == SIG_BREAK) { interp->signal = SIG_NONE; break; }
             if (interp->signal == SIG_CONTINUE) { interp->signal = SIG_NONE; continue; }
-            if (interp->signal == SIG_RETURN) break;
+            if (interp->signal == SIG_RETURN) return result;
         }
     }
     else if (iterable->type == VAL_DICT) {
         for (int i = 0; i < iterable->as.dict.count; i++) {
+            heap_restore(checkpoint);
             env_set(interp->env, var, iterable->as.dict.keys[i]);
-            eval(interp, node->data.for_in.body);
+            Value* result = eval(interp, node->data.for_in.body);
 
             if (interp->signal == SIG_BREAK) { interp->signal = SIG_NONE; break; }
             if (interp->signal == SIG_CONTINUE) { interp->signal = SIG_NONE; continue; }
-            if (interp->signal == SIG_RETURN) break;
+            if (interp->signal == SIG_RETURN) return result;
         }
     }
     else {
@@ -1800,9 +1917,14 @@ static Value* eval_for_in(Interpreter* interp, ASTNode* node) {
     return value_new_null();
 }
 
+#include "debug.inc"
+
 static Value* eval_block(Interpreter* interp, ASTNode* node) {
     Value* result = value_new_null();
+    size_t checkpoint = heap_frame();
     for (int i = 0; i < node->data.block.count; i++) {
+        heap_restore(checkpoint);
+        debug_stop(interp,node->data.block.stmts[i]);
         result = eval(interp, node->data.block.stmts[i]);
         if (interp->signal != SIG_NONE) break;
     }
@@ -1828,12 +1950,57 @@ static Value* eval_del(Interpreter* interp, ASTNode* node) {
     return value_new_null();
 }
 
+static int absolute_path(const char* path, char* out) {
+#ifdef _WIN32
+    return _fullpath(out, path, 4096) != NULL;
+#else
+    return realpath(path, out) != NULL;
+#endif
+}
+
+FILE* resolve_module(const char* from, const char* name, char* out) {
+    const char* last = from ? strrchr(from, '/') : NULL;
+#ifdef _WIN32
+    const char* back = from ? strrchr(from, '\\') : NULL;
+    if (back && (!last || back > last)) last = back;
+#endif
+    int prefix = last ? (int)(last - from + 1) : 0;
+    char path[4096];
+    const char* formats[] = {"%.*smelody_modules/%s/main.mdy", "%.*s%s",
+                             "%.*smelody_modules/%s/main.mdy", "%.*s%s",
+                             "%.*slib/%s/main.mdy", "%.*slib/%s.mdy"};
+    for (int i = 0; i < 6; i++) {
+        if (i < 2 && (!prefix || name[0] == '/' || name[0] == '\\' || strchr(name, ':'))) continue;
+        if (i >= 4 && strpbrk(name, "./\\:")) continue;
+        int n = snprintf(path, sizeof path, formats[i], i < 2 ? prefix : 0, from ? from : "", name);
+        if (n < 0 || n >= (int)sizeof path || !absolute_path(path, out)) continue;
+        FILE* f = fopen(out, "rb");
+        if (f) return f;
+    }
+    return NULL;
+}
+
+static Value* builtin_native(Value** args,int argc) {
+    if (args[0]->type != VAL_STRING) runtime_error(0,"native expects an extension path");
+    const char* path=args[0]->as.string;
+    size_t n=strlen(path);
+    if (n<8 || strcmp(path+n-7,".mdyext")) runtime_error(0,"Expected a .mdyext library");
+    char full[4096];
+    FILE* f=resolve_module(g_interp->active ? g_interp->active->file : NULL,path,full);
+    if(!f) runtime_error(0,"Missing native extension %s. Build the optional package first",path);
+    fclose(f);
+    return melody_load(full);
+}
+
 static Value* eval_import(Interpreter* interp, ASTNode* node) {
     Value* path_val = eval(interp, node->data.import_path);
     if (path_val->type != VAL_STRING)
         runtime_error(node->line, "import path must be a string");
 
     const char* path = path_val->as.string;
+    if (worker && strcmp(path,"math") && strcmp(path,"json"))
+        runtime_error(node->line,"Workers can import math and json only");
+    if (!strcmp(path,"task")) return create_task_module();
 
     /* Built-in module interception */
     if (strcmp(path, "math")   == 0) return create_math_module();
@@ -1853,42 +2020,61 @@ static Value* eval_import(Interpreter* interp, ASTNode* node) {
     if (strcmp(path, "url")    == 0) return create_url_module();
     if (strcmp(path, "log")    == 0) return create_log_module();
     if (strcmp(path, "env")    == 0) return create_env_module();
+    if (strcmp(path, "ui")     == 0) return create_ui_module();
 
-    /* Package import: check melody_modules/<name>/main.mdy */
-    {
-        char pkg_path[512];
-        snprintf(pkg_path, sizeof(pkg_path), "melody_modules/%s/main.mdy", path);
-        FILE* pkg_f = fopen(pkg_path, "rb");
-        if (pkg_f) {
-            fseek(pkg_f, 0, SEEK_END);
-            long pkg_size = ftell(pkg_f);
-            rewind(pkg_f);
-            char* pkg_source = (char*)malloc(pkg_size + 1);
-            fread(pkg_source, 1, pkg_size, pkg_f);
-            pkg_source[pkg_size] = '\0';
-            fclose(pkg_f);
-
-            interp_exec(interp, pkg_source);
-            free(pkg_source);
-            return value_new_null();
+    if (interp->import_depth >= 64)
+        runtime_error(node->line, "Import depth exceeded, check for a cycle in '%s'", path);
+    ASTNode* program = node->dependency;
+    if (!program) {
+        char resolved[4096];
+        FILE* f = resolve_module(node->file, path, resolved);
+        if (!f) runtime_error(node->line, "Cannot open file '%s'", path);
+        for (SourceUnit* u = interp->units; u; u = u->next) {
+            if (!u->path) continue;
+#ifdef _WIN32
+            if (!_stricmp(u->path, resolved)) { program = u->program; break; }
+#else
+            if (!strcmp(u->path, resolved)) { program = u->program; break; }
+#endif
         }
+        if (!program) {
+            long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+            rewind(f);
+            char* source = size >= 0 ? malloc((size_t)size + 1) : NULL;
+            if (!source || fread(source, 1, size, f) != (size_t)size) {
+                free(source);
+                fclose(f);
+                runtime_error(node->line, "Cannot read '%s'", path);
+            }
+            source[size] = '\0';
+            program = parse_unit(interp, source, resolved);
+            free(source);
+        }
+        fclose(f);
     }
+    for (int i = 0; i < interp->import_depth; i++)
+        if (interp->chain[i] == program) runtime_error(node->line, "Import cycle at '%s'", path);
+    interp->chain[interp->import_depth] = program;
 
-    /* File import */
-    FILE* f = fopen(path, "rb");
-    if (!f) runtime_error(node->line, "Cannot open file '%s'", path);
+    /* A final return opts into a private namespace. Old include-style
+       scripts still execute in the caller's environment. */
+    int count = program->data.block.count;
+    int library = count && program->data.block.stmts[count - 1]->type == NODE_RETURN;
+    Env* caller = interp->env;
+    if (library) {
+        interp->env = env_new(NULL);
+        register_builtins(interp->env);
+    }
+    interp->import_depth++;
+    Value* exports = eval(interp, program);
+    interp->import_depth--;
+    if (!library) return value_new_null();
 
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    rewind(f);
-    char* source = (char*)malloc(size + 1);
-    fread(source, 1, size, f);
-    source[size] = '\0';
-    fclose(f);
-
-    interp_exec(interp, source);
-    free(source);
-    return value_new_null();
+    interp->env = caller;
+    interp->signal = SIG_NONE;
+    if (exports->type != VAL_DICT)
+        runtime_error(node->line, "Library '%s' must return a dictionary of exports", path);
+    return exports;
 }
 
 /* ========== OOP: Class / Object helpers ========== */
@@ -1937,6 +2123,9 @@ static Value* eval_class_def(Interpreter* interp, ASTNode* node) {
 /* ========== Try / Catch / Throw ========== */
 
 static Value* eval_try_catch(Interpreter* interp, ASTNode* node) {
+    Env* saved_env = interp->env;
+    int saved_depth = interp->import_depth;
+    size_t frame_roots = heap_frame();
     TryFrame frame;
     frame.prev = interp->try_stack;
     interp->try_stack = &frame;
@@ -1949,6 +2138,11 @@ static Value* eval_try_catch(Interpreter* interp, ASTNode* node) {
     } else {
         /* Exception path: longjmp landed here */
         interp->try_stack = frame.prev; /* pop frame */
+        interp->active = node;
+        heap_restore(frame_roots);
+        interp->env = saved_env;
+        interp->import_depth = saved_depth;
+        interp->signal = SIG_NONE;
         Value* err = interp->thrown_value;
         interp->thrown_value = NULL;
 
@@ -1983,7 +2177,23 @@ static Value* eval_throw(Interpreter* interp, ASTNode* node) {
 }
 
 /* Main eval dispatcher */
+static Value* dispatch(Interpreter* interp, ASTNode* node);
 static Value* eval(Interpreter* interp, ASTNode* node) {
+    if (worker && atomic_load(&worker->cancelled)) longjmp(worker->abort,1);
+    size_t frame = heap_frame();
+    heap_collect(0);
+    ASTNode* parent = interp->active;
+    interp->active = node;
+    Value* result = node && node->compiled ? node->compiled(interp,node) : dispatch(interp, node);
+    if (node && node->type == NODE_BLOCK && node->annotation)
+        env_check(interp->env,"return",node->annotation,result);
+    interp->active = parent;
+    heap_restore(frame);
+    heap_keep(result);
+    return result;
+}
+
+static Value* dispatch(Interpreter* interp, ASTNode* node) {
     if (!node) return value_new_null();
 
     switch (node->type) {
@@ -2081,7 +2291,35 @@ static void register_builtin(Env* env, const char* name, BuiltinFn fn, int min, 
     env_set_local(env, name, value_new_builtin(name, fn, min, max));
 }
 
+static Value* builtin_bytes(Value** args, int argc) {
+    Value* v = args[0];
+    if (v->type == VAL_STRING) return value_bytes(v->as.string,strlen(v->as.string));
+    if (v->type == VAL_INT && v->as.integer >= 0 && v->as.integer <= 16777216)
+        return value_bytes(NULL, (size_t)v->as.integer);
+    if (v->type == VAL_LIST) {
+        Value* b = value_bytes(NULL,v->as.list.count);
+        for (int i=0;i<v->as.list.count;i++) {
+            Value* item=v->as.list.items[i];
+            if(item->type!=VAL_INT || item->as.integer<0 || item->as.integer>255)
+                runtime_error(0,"bytes expects values in 0..255");
+            b->as.bytes.data[i]=(unsigned char)item->as.integer;
+        }
+        return b;
+    }
+    runtime_error(0,"Expected string, list or byte size up to 16 MiB");
+    return NULL;
+}
+
+static Value* builtin_collect(Value** args, int argc) {
+    return value_new_int((long long)heap_collect(1));
+}
+
 static void register_builtins(Env* env) {
+    if (!worker) register_builtin(env, "native", builtin_native, 1, 1);
+    register_builtin(env, "bytes", builtin_bytes, 1, 1);
+    register_builtin(env, "async", start_async, 2, 5);
+    register_builtin(env, "await", wait_async, 1, 1);
+    register_builtin(env, "collect", builtin_collect, 0, 0);
     register_builtin(env, "print",   builtin_print,   0, -1);
     register_builtin(env, "input",   builtin_input,    0, 1);
     register_builtin(env, "len",     builtin_len,      1, 1);
@@ -2130,7 +2368,20 @@ Interpreter* interp_new(void) {
 
 void interp_free(Interpreter* interp) {
     if (!interp) return;
-    env_free(interp->global_env);
+    if (g_interp == interp) g_interp = NULL;
+    /* Join outstanding jobs before releasing the immutable syntax they use. */
+    g_argv_list = NULL;
+    heap_reset();
+    while (interp->units) {
+        SourceUnit* unit = interp->units;
+        interp->units = unit->next;
+        ast_free(unit->program);
+        free(unit->path);
+        free(unit);
+    }
+#ifdef MELODY_CURL
+    if (!worker) transport_shutdown();
+#endif
     free(interp);
 }
 
@@ -2151,7 +2402,7 @@ Value* interp_eval_fn_call(Value* fn, Value** args, int argc) {
                           fn->as.func.name, fn->as.func.param_count, argc);
         Env* func_env = env_new(fn->as.func.closure);
         for (int i = 0; i < argc; i++)
-            env_set_local(func_env, fn->as.func.params[i], args[i]);
+            env_bind(func_env, fn->as.func.params[i], args[i], fn->as.func.body->param_types ? fn->as.func.body->param_types[i] : NULL);
 
         Env* saved = g_interp->env;
         g_interp->env = func_env;
@@ -2159,7 +2410,7 @@ Value* interp_eval_fn_call(Value* fn, Value** args, int argc) {
         g_interp->env = saved;
         if (g_interp->signal == SIG_RETURN)
             g_interp->signal = SIG_NONE;
-        env_decref(func_env);
+
         return result;
     }
 
@@ -2167,16 +2418,18 @@ Value* interp_eval_fn_call(Value* fn, Value** args, int argc) {
     return value_new_null();
 }
 
-int interp_exec(Interpreter* interp, const char* source) {
-    Lexer* lex = lexer_new(source);
-    Token* tokens = lexer_tokenize(lex);
-    int count = lexer_token_count(lex);
-
-    ASTNode* program = parse(tokens, count);
-    Value* result = eval(interp, program);
-    (void)result;
-
-    ast_free(program);
-    lexer_free(lex);
+int interp_exec_file(Interpreter* interp, const char* source, const char* path) {
+    size_t frame = heap_frame();
+    char resolved[4096];
+    ASTNode* program = parse_unit(interp, source, path && absolute_path(path, resolved) ? resolved : path);
+    interp->chain[0] = program;
+    interp->import_depth = 1;
+    eval(interp, program);
+    interp->import_depth = 0;
+    heap_restore(frame);
     return 0;
+}
+
+int interp_exec(Interpreter* interp, const char* source) {
+    return interp_exec_file(interp, source, NULL);
 }

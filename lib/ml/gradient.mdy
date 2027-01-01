@@ -1,0 +1,50 @@
+# Batch gradient descent with optional L2 regularization.
+let mx = import("./matrix.mdy")
+let math = import("math")
+fn sigmoid(z) {
+    if (z >= 0.0) { return 1.0 / (1.0 + math.exp(-z)) }
+    let t = math.exp(z)
+    return t / (1.0 + t)
+}
+
+fn train(x, y, options, binary) {
+    let rate = options.get("rate", 0.1)
+    let epochs = options.get("epochs", 250)
+    let penalty = options.get("l2", 0.0)
+    assert(rate > 0 && type(epochs) == "int" && epochs > 0 && penalty >= 0, "Invalid learning settings")
+    let size = len(x[0])
+    let w = mx.vector(size, 0.0)
+    let bias = 0.0
+    for (target in y) {
+        assert(type(target) == "float" || type(target) == "int", "Expected numeric targets")
+        if (binary) { assert(target == 0 || target == 1, "Expected binary targets") }
+    }
+    for (epoch = 0; epoch < epochs; epoch += 1) {
+        let grad = mx.vector(size, 0.0)
+        let offset = 0.0
+        for (i = 0; i < len(x); i += 1) {
+            let estimate = mx.dot(w, x[i]) + bias
+            if (binary) { estimate = sigmoid(estimate) }
+            let error = estimate - y[i]
+            offset += error
+            for (j = 0; j < size; j += 1) { grad[j] = grad[j] + error * x[i][j] }
+        }
+        for (j = 0; j < size; j += 1) {
+            w[j] = w[j] - rate * (grad[j] / len(x) + penalty * w[j])
+        }
+        bias -= rate * offset / len(x)
+    }
+    return {"weights": w, "bias": bias, "binary": binary}
+}
+
+fn linear(x, y, options) { return train(x, y, options, false) }
+fn logistic(x, y, options) { return train(x, y, options, true) }
+fn predict(state, row) {
+    let score = mx.dot(state.weights, row) + state.bias
+    if (state.binary) {
+        if (sigmoid(score) >= 0.5) { return 1 }
+        return 0
+    }
+    return score
+}
+return {"linear": linear, "logistic": logistic, "predict": predict, "sigmoid": sigmoid}

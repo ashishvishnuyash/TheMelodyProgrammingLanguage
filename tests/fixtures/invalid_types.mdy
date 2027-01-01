@@ -1,0 +1,4 @@
+fn twice(x: int): int { return x * 2 }
+let y: float = twice(2)
+twice("oops")
+twice(3, 4)

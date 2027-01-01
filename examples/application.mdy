@@ -1,0 +1,26 @@
+enum Status { Idle, Ready, Failed }
+interface Named { name: string }
+fn first<T>(x: T, y: T): T { return x }
+class Project {
+    fn init(self, name) { self.name = name }
+    fn label(self) { return self.name }
+}
+fn presenter(project: Named) {
+    fn describe(state: Status) {
+        match (state) {
+            case Status.Ready { return project.name + " ready" }
+            case Status.Failed { throw "Failed" }
+            else { return "Idle" }
+        }
+    }
+    return describe
+}
+fn twice(x: int): int { return x * 2 }
+let project = Project("Melody")
+let render = presenter(project)
+let jobs = [async(twice, 21)]
+let result = []
+try { render(Status.Failed) } catch (err) { result.append(err) }
+assert(project.label() == "Melody")
+assert(result == ["Failed"])
+print(render(first(Status.Ready,Status.Idle)),await(jobs[0]))

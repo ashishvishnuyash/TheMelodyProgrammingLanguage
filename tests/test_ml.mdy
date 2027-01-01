@@ -1,0 +1,65 @@
+let ml = import("ml")
+let table = import("table")
+fn test_csv() {
+    let records = table.parse_csv("tag,n\r\n\"a,b\",1\r\nc,2\nc,\n")
+    assert(records[0].tag == "a,b")
+    assert(table.describe(records,"n").mean == 1.5)
+    assert(table.describe(records,"n").missing == 1)
+    assert(len(table.group_by(records, "tag")["c"]) == 2)
+}
+fn test_matrix() {
+    let math2 = ml.matrix
+    assert(math2.multiply([[1,2],[3,4]], [[3],[2]]) == [[7],[17]])
+}
+fn test_gradient_fit() {
+    let model = ml.fit("linear", [[0,0],[1,0],[0,1],[1,1]], [1,3,4,6], {})
+    assert(abs(ml.predict(model, [[4,5]])[0] - 24) < 0.00001)
+}
+fn test_classifier() {
+    let m = ml.fit("logistic", [[-2],[-1],[1],[2]], [0,0,1,1], {})
+    assert(ml.predict(m, [[-4],[3]]) == [0,1])
+}
+fn test_bad_shape() {
+    try { ml.fit("linear", [[1],[2,3]], [0,1], {}) } catch (err) { return true }
+    assert(false)
+}
+
+fn test_network_reload() {
+    let x = [[0,0],[0,1],[1,0],[1,1]]
+    let labels = [0,1,1,0]
+    let model = ml.fit("network", x, labels, {"seed":42,"epochs":250})
+    let predicted = ml.predict(model, x)
+    assert(predicted == labels)
+    ml.save(model, "build/test_xor.json")
+    let loaded = ml.load("build/test_xor.json")
+    assert(loaded.state.input_weights == model.state.input_weights)
+    assert(loaded.state.output_weights == model.state.output_weights)
+    assert(loaded.state.biases == model.state.biases && loaded.state.offset == model.state.offset)
+    assert(ml.predict(loaded, x) == predicted)
+}
+fn test_split() {
+    let x = [[1],[2],[3],[4],[5]]
+    let y = [1,2,3,4,5]
+    let data = ml.split(x,y,2,8)
+    let again = ml.split(x,y,2,8)
+    assert(data.test_x == again.test_x && data.train_x == again.train_x)
+    assert(len(data.test_y) == 2 && len(data.train_y) == 3)
+    assert(data.train_y[1] == data.train_x[1][0])
+    assert(ml.scores([0,1],[0,0]).accuracy == 0.5)
+}
+
+fn test_multiclass() {
+    let m = ml.fit("multiclass", [[1,0,0],[0,1,0],[0,0,1]], ["a","b","c"], {"epochs":40})
+    assert(ml.predict(m, [[0,0,2],[2,0,0],[0,2,0]]) == ["c","a","b"])
+}
+fn test_clustering() {
+    let m = ml.cluster([[0,1],[1,2],[8,9],[10,8]], {"k":2})
+    assert(ml.predict(m, [[0,0],[9,8],[1,1]]) == [0,1,0])
+    try { ml.cluster([[0],[0]], {"k":2}) } catch (err) { return true }
+    assert(false)
+}
+fn test_unknown_word() {
+    let text = import("lib/ml/text.mdy")
+    let index = text.vocabulary(["One two","one two"])
+    assert(text.counts(index, ["ONE! Two two three"]) == [[1,2]])
+}

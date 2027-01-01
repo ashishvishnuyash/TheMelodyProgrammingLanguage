@@ -1,0 +1,12 @@
+# Train on five observations, save the fitted coefficients, then predict on unseen inputs.
+let model = import("../../lib/regression.mdy")
+let stats = import("../../lib/data.mdy")
+let hours = [1, 2, 3, 4, 5]
+let output = [5, 8, 11, 14, 17]
+print("Training summary", stats.summary(output))
+let fit = model.fit(hours, output)
+model.save(fit, "build/linear.json")
+let restored = model.load("build/linear.json")
+let forecast = model.predict(restored, [6, 7])
+assert(forecast == [20, 23])
+print("Predictions", forecast)

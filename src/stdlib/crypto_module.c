@@ -224,7 +224,8 @@ static int b64_decode_char(char c) {
     if (c>='A'&&c<='Z') return c-'A';
     if (c>='a'&&c<='z') return c-'a'+26;
     if (c>='0'&&c<='9') return c-'0'+52;
-    if (c=='+') return 62; if (c=='/') return 63;
+    if (c=='+') return 62;
+    if (c=='/') return 63;
     return -1;
 }
 
@@ -294,7 +295,7 @@ static Value* builtin_crypto_base64_decode(Value** args, int argc) {
 }
 
 Value* create_crypto_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "md5",           builtin_crypto_md5,           1, 1);
@@ -303,6 +304,6 @@ Value* create_crypto_module(void) {
     module_add_fn(mod, "hmac_sha256",   builtin_crypto_hmac_sha256,   2, 2);
     module_add_fn(mod, "base64_encode", builtin_crypto_base64_encode, 1, 1);
     module_add_fn(mod, "base64_decode", builtin_crypto_base64_decode, 1, 1);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

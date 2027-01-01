@@ -1,4 +1,5 @@
 #include "interpreter.h"
+#include "native.h"
 #include "pm.h"
 #include "repl.h"
 #include "test_runner.h"
@@ -44,6 +45,10 @@ static void print_usage(const char* prog) {
     printf("Melody Programming Language v%s\n\n", MELODY_VERSION);
     printf("Usage:\n");
     printf("  %s run <file>              Run a .mdy source file\n", prog);
+    printf("  %s check <file>             Check locally inferred types and calls\n", prog);
+    printf("  %s debug <file>             Step through statements interactively\n", prog);
+    printf("  %s export-c <file>          Write scalar C ABI library to stdout\n", prog);
+    printf("  %s build <file> -o <path> [--app | --llvm]  Compile a program\n", prog);
     printf("  %s run --watch <file>      Run with auto-reload on change\n", prog);
     printf("  %s <file>                  Run a file (shorthand)\n", prog);
     printf("  %s repl                    Start interactive REPL\n", prog);
@@ -76,6 +81,45 @@ int main(int argc, char* argv[]) {
     if (strcmp(cmd, "help") == 0 || strcmp(cmd, "--help") == 0 || strcmp(cmd, "-h") == 0) {
         print_usage(argv[0]);
         return 0;
+    }
+
+    if (argc==3 && (!strcmp(cmd,"check") || !strcmp(cmd,"debug"))) {
+        char* source=read_file(argv[2]);
+        if (!source) return 1;
+        int status;
+        if (!strcmp(cmd,"check")) status=native_check(source,argv[2]);
+        else {
+            Interpreter* vm=interp_new();
+            vm->debug=-1;
+            status=interp_exec_file(vm,source,argv[2]);
+            interp_free(vm);
+        }
+        free(source);
+        return status;
+    }
+    if (strcmp(cmd, "export-c") == 0 && argc == 3) {
+        char* source = read_file(argv[2]);
+        if (!source) return 1;
+        Interpreter* interp = interp_new();
+        int status = native_export(source, interp->global_env);
+        interp_free(interp);
+        free(source);
+        return status;
+    }
+    if (strcmp(cmd, "build") == 0) {
+        int app = argc == 6 && !strcmp(argv[5],"--app");
+        int llvm = argc == 6 && !strcmp(argv[5],"--llvm");
+        if ((argc != 5 && !app && !llvm) || strcmp(argv[3], "-o") != 0) {
+            fprintf(stderr, "Usage: melody build <file.mdy> -o <executable> [--app | --llvm]\n");
+            return 1;
+        }
+        char* source = read_file(argv[2]);
+        if (!source) return 1;
+        Interpreter* interp = interp_new();
+        int status = native_build(source, argv[2], argv[4], interp->global_env, app, llvm);
+        interp_free(interp);
+        free(source);
+        return status;
     }
 
     /* melody repl */
@@ -138,10 +182,9 @@ int main(int argc, char* argv[]) {
         int watch = 0;
         const char* filename = NULL;
 
-        for (int i = 2; i < argc; i++) {
-            if (strcmp(argv[i], "--watch") == 0) watch = 1;
-            else filename = argv[i];
-        }
+        if (argc > 2 && strcmp(argv[2], "--watch") == 0) watch = 1;
+        if (argc > 2 + watch) filename = argv[2 + watch];
+        if (argc == 4 && strcmp(argv[3], "--watch") == 0) watch = 1;
         if (!filename) {
             fprintf(stderr, "Error: 'run' requires a filename\n");
             return 1;
@@ -152,7 +195,7 @@ int main(int argc, char* argv[]) {
             if (!source) return 1;
             Interpreter* interp = interp_new();
             interp_set_argv(argc, argv);
-            int result = interp_exec(interp, source);
+            int result = interp_exec_file(interp, source, filename);
             interp_free(interp);
             free(source);
             return result;
@@ -172,7 +215,7 @@ int main(int argc, char* argv[]) {
                 if (source) {
                     Interpreter* interp = interp_new();
                     interp_set_argv(argc, argv);
-                    interp_exec(interp, source);
+                    interp_exec_file(interp, source, filename);
                     interp_free(interp);
                     free(source);
                 }
@@ -196,7 +239,7 @@ int main(int argc, char* argv[]) {
 
     Interpreter* interp = interp_new();
     interp_set_argv(argc, argv);
-    int result = interp_exec(interp, source);
+    int result = interp_exec_file(interp, source, cmd);
     interp_free(interp);
     free(source);
     return result;

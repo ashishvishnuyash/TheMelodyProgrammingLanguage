@@ -131,13 +131,13 @@ static Value* builtin_url_decode(Value** args, int argc) {
 }
 
 Value* create_url_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
     Value* mod = value_new_dict();
     module_add_fn(mod, "parse",  builtin_url_parse,  1, 1);
     module_add_fn(mod, "build",  builtin_url_build,  1, 1);
     module_add_fn(mod, "encode", builtin_url_encode, 1, 1);
     module_add_fn(mod, "decode", builtin_url_decode, 1, 1);
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

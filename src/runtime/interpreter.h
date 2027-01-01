@@ -17,21 +17,27 @@ typedef struct TryFrame {
     struct TryFrame* prev;
 } TryFrame;
 
-typedef struct {
+typedef struct Interpreter {
     Env* global_env;
     Env* env;
     Signal signal;
     TryFrame* try_stack;
     Value* thrown_value;
+    struct SourceUnit* units;
+    int import_depth, debug;
+    ASTNode* active;
+    ASTNode* chain[64];
 } Interpreter;
 
 /* Error reporting — accessible to stdlib modules */
+FILE* resolve_module(const char* from, const char* name, char* out);
 void runtime_error(int line, const char* fmt, ...);
 
 Interpreter* interp_new(void);
 void interp_free(Interpreter* interp);
 
 /* Execute source code string. Returns 0 on success, 1 on error. */
+int interp_exec_file(Interpreter* interp, const char* source, const char* path);
 int interp_exec(Interpreter* interp, const char* source);
 
 /* Execute an AST in the interpreter's current environment. */

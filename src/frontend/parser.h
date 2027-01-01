@@ -37,9 +37,17 @@ typedef enum {
     NODE_CLASS_DEF,
 } NodeType;
 
+struct Interpreter;
+struct Value;
 typedef struct ASTNode {
+    struct Value* (*compiled)(struct Interpreter*, struct ASTNode*);
+    struct ASTNode* dependency; /* statically resolved import in an app build */
     NodeType type;
-    int line;
+    int line, col;
+    const char* file;
+    char* annotation; /* annotated variable or function result */
+    char** param_types; /* on function body */
+    int type_count;
     union {
         long long int_val;              /* NODE_INT_LIT */
         double float_val;               /* NODE_FLOAT_LIT */
@@ -61,6 +69,7 @@ typedef struct ASTNode {
         struct {                        /* NODE_ASSIGN */
             struct ASTNode* target;
             struct ASTNode* value;
+            int local;
         } assign;
 
         struct {                        /* NODE_COMPOUND_ASSIGN */
@@ -171,6 +180,7 @@ typedef struct {
 } Parser;
 
 /* Main entry point */
+ASTNode* parse_file(Token* tokens, int count, const char* file);
 ASTNode* parse(Token* tokens, int token_count);
 
 /* Cleanup */

@@ -1,0 +1,47 @@
+let metrics = import("examples/draft/metrics.mdy")
+let agent = import("lib/agent.mdy")
+
+fn test_json_unicode() {
+    let codec = import("json")
+    assert(codec.parse("\"\\u0928\\u092e\\u0938\\u094d\\u0924\\u0947\"") == "नमस्ते")
+    assert(codec.parse("\"\\ud83c\\udfb5\"") == "🎵")
+    try { codec.parse("{\"answer\":\"partial\"") } catch (err) { return true }
+    assert(false)
+}
+
+fn test_metrics() {
+    assert(metrics.measure("").words == 0)
+    assert(metrics.measure("one\r\n   two\tthree").words == 3)
+    assert(metrics.measure("x " * 200).seconds == 60)
+    assert(metrics.measure("x " * 201).seconds == 61)
+}
+
+fn test_loop_return() {
+    fn nested() {
+        for (i = 0; i < 2; i += 1) {
+            while (true) {
+                for (item in ["a", "b"]) { return item }
+            }
+        }
+        return "lost"
+    }
+    assert(nested() == "a")
+}
+
+fn test_tool_rejected() {
+    fn unknown(goal, tools, history) { return {"tool": "other"} }
+    try { agent.run(unknown, {}, "test") } catch (err) {
+        assert(err == "Unknown agent tool")
+        return true
+    }
+    assert(false)
+}
+
+fn test_step_limit() {
+    fn repeat(goal, tools, history) { return {"tool": "measure", "input": "hi"} }
+    try { agent.run(repeat, {"measure": metrics.measure}, "test") } catch (err) {
+        assert(err == "Agent reached its four-step limit")
+        return true
+    }
+    assert(false)
+}

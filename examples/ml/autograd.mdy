@@ -1,0 +1,16 @@
+# Write the loss yourself. Melody computes both gradients from the forward pass.
+let ml = import("ml")
+let ad = ml.autograd
+let observations = [[-1,-1],[0,2],[1,5]]
+fn loss(t, params) {
+    let total = t.scalar(0)
+    for (pair in observations) {
+        let predicted = t.add(t.mul(params[0],t.scalar(pair[0])), params[1])
+        let error = t.sub(predicted, t.scalar(pair[1]))
+        total = t.add(total, t.mul(error,error))
+    }
+    return total
+}
+let fit = ad.minimize(loss, [0,0], 0.1, 50)
+print("Learned slope and intercept", fit)
+assert(abs(fit[0] - 3) < 0.000001 && abs(fit[1] - 2) < 0.000001)

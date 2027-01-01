@@ -1,0 +1,83 @@
+fn version(s: string) {
+    let parts = s.split(".")
+    assert(len(parts) == 3, "Expected major.minor.patch")
+    let result = []
+    for (part in parts) {
+        let number = int(part)
+        assert(number >= 0 && str(number) == part, "Invalid version " + s)
+        result.append(number)
+    }
+    return result
+}
+fn accepts(rule: string, installed: string) {
+    let actual = version(installed)
+    if (!rule.startswith("~") && !rule.startswith("^")) {
+        return actual == version(rule)
+    }
+    let base = version(rule.substring(1))
+    if (actual[0] != base[0]) { return false }
+    if (rule[0] == "~" || base[0] == 0) {
+        if (actual[1] != base[1]) { return false }
+        if (rule[0] == "^" && base[1] == 0) { return actual[2] == base[2] }
+    }
+    return actual[1] > base[1] || (actual[1] == base[1] && actual[2] >= base[2])
+}
+# Backtrack across the entire dependency graph to satisfy shared constraints.
+fn newer(a,b) {
+    let x=version(a)
+    let y=version(b)
+    for (i=0; i<3; i+=1) {
+        if (x[i]!=y[i]) { return x[i]>y[i] }
+    }
+    return false
+}
+fn search(index, pending, selected, trail) {
+    if (len(pending)==0) { return selected }
+    assert(len(trail)<128,"Dependency depth exceeded")
+    let request=pending.pop()
+    let name=request[0]
+    let rule=request[1]
+    let chain=request[2]
+    if (chain.has(name) || !index.has(name)) { return null }
+    if (selected.has(name)) {
+        if (!accepts(rule,selected[name])) { return null }
+        return search(index,pending,selected,trail)
+    }
+    let releases=index[name].keys()
+    for (i=0; i<len(releases); i+=1) {
+        for (j=i+1; j<len(releases); j+=1) {
+            if (newer(releases[j],releases[i])) {
+                let tmp=releases[j]
+                releases[j]=releases[i]
+                releases[i]=tmp
+            }
+        }
+    }
+    for (candidate in releases) {
+        if (!accepts(rule,candidate)) { continue }
+        let choice={}
+        for (k in selected.keys()) { choice[k]=selected[k] }
+        choice[name]=candidate
+        let next_chain={}
+        for (k in chain.keys()) { next_chain[k]=true }
+        next_chain[name]=true
+        let next=pending+[]
+        let requires=index[name][candidate].get("requires",{})
+        let keys=requires.keys()
+        sort(keys)
+        for (k in keys) { next.append([k,requires[k],next_chain]) }
+        let result=search(index,next,choice,trail+[name])
+        if (result!=null) { return result }
+    }
+    return null
+}
+fn solve(index:dict, requires:dict) {
+    let keys=requires.keys()
+    sort(keys)
+    let pending=[]
+    for (k in keys) { pending.append([k,requires[k],{}]) }
+    let plan=search(index,pending,{},[])
+    assert(plan!=null,"No compatible set of packages")
+    return plan
+}
+return {"solve":solve,"accepts":accepts}

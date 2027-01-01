@@ -1,0 +1,10 @@
+# Inference in a fresh process. Only feature columns are needed.
+let ml = import("ml")
+let table = import("table")
+let cli = import("cli")
+cli.option("--weights", "Saved model", "build/trained.json")
+cli.option("--csv", "Rows to predict", "examples/ml/data.csv")
+let config = cli.parse()
+let model = ml.load(config.weights)
+let x = table.numeric(table.read_csv(config.csv), model.features)
+print(ml.predict(model, x))

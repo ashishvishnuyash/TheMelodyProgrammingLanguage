@@ -1,0 +1,12 @@
+let transformer=import("lib/ml/transformer.mdy")
+fn test_mask() {
+    let out=transformer.attention([[0],[0]],[[0],[0]],[[2],[8]],true)
+    assert(out==[[2],[5]])
+    assert(transformer.softmax([1000,1000])==[0.5,0.5])
+}
+fn test_residual() {
+    let identity=[[1,0],[0,1]]
+    let w={"q":identity,"k":identity,"v":identity,"out":identity,"up":identity,"down":identity}
+    let out=transformer.block(identity,w,true)
+    assert(out[0][0]>0.99 && out[0][1]<-0.99 && out[1][1]>0.99)
+}

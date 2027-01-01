@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Native, WebAssembly &amp; C Plugins — Melody Documentation</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="tutorials/native-and-interop.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Tutorials / Native, Wasm &amp; C Plugins</div>
+      <h1>Native Compilation, WebAssembly &amp; C Plugins</h1>
+      <p class="lead">Check types statically, debug line-by-line, compile standalone numeric or application executables, export freestanding WebAssembly/mobile libraries, and build native C extensions.</p>
+
+      <h2 id="check-and-debug">1. Static Checking &amp; Interactive Debugging</h2>
+      <p>
+        Before compiling or deploying, run <code>melody check</code> to validate local types, annotations, and direct function call arity/types without executing code or imports:
+      </p>
+      <pre><code class="language-powershell">.\build\melody.exe check examples/application.mdy
+.\build\melody.exe debug examples/application.mdy</code></pre>
+      <p>
+        In <code>debug</code> mode, execution pauses at statement boundaries with a <code>debug&gt; </code> prompt on <code>stderr</code> supporting four commands:
+      </p>
+      <ul>
+        <li><code>s</code> — step to next statement</li>
+        <li><code>b &lt;LINE&gt;</code> — run until statement on line <code>LINE</code></li>
+        <li><code>p &lt;NAME&gt;</code> — print current value of variable <code>NAME</code> (prints <code>&lt;list&gt;</code> / <code>&lt;dict&gt;</code> for aggregates)</li>
+        <li><code>c</code> — continue execution to end</li>
+      </ul>
+
+      <h2 id="numeric-native">2. Numeric Native Mode (GCC or LLVM)</h2>
+      <p>
+        Default <code>melody build</code> compiles a fast, typed numeric subset to freestanding C with <code>-O3 -fwrapv</code> (and no Melody interpreter dependency). Pass <code>--llvm</code> to route the generated C through Zig's Clang/LLVM driver instead of GCC:
+      </p>
+      <pre><code class="language-powershell">.\build\melody.exe build examples/native.mdy -o build/primes.exe
+.\build\primes.exe
+# Output: Primes up to 1000: 168
+
+.\build\melody.exe build examples/typed.mdy -o build/typed-llvm.exe --llvm
+.\build\typed-llvm.exe</code></pre>
+      <p>Keep these numeric-mode rules in mind:</p>
+      <ul>
+        <li>Declare top-level named helper functions before top-level statements, and end every function with an explicit <code>return</code>.</li>
+        <li>Initialize locals before entering <code>if</code> / <code>while</code> / <code>for</code> blocks, and keep each variable's type constant.</li>
+        <li>Fixed-size homogeneous arrays (<code>[2, 4, 6]</code>) and fixed-shape scalar records (<code>{"label": "Melody", "score": 4.5}</code>) work; empty arrays, growing lists, closures, classes, imports, and exceptions require <code>--app</code> or the interpreter.</li>
+      </ul>
+
+      <h2 id="app-mode">3. Application Bundler (<code>--app</code>)</h2>
+      <p>
+        Pass <code>--app</code> when your program uses classes, closures, dynamic collections, exceptions, SQLite, ML, or multi-file imports. Application mode emits C block functions and bundles up to 256 statically resolved <code>.mdy</code> modules with the Melody runtime and garbage collector:
+      </p>
+      <pre><code class="language-powershell">.\build\melody.exe build examples/application.mdy -o build/application.exe --app
+.\build\application.exe
+# Output: Melody ready 42
+
+.\build\melody.exe build examples/ml/tensor.mdy -o build/train-xor.exe --app
+.\build\train-xor.exe
+# Output: XOR predictions [0, 1, 1, 0]</code></pre>
+      <p>
+        Note that <code>--app</code> requires running from the source checkout (with <code>build/obj/sqlite3.o</code> already built), links the basic HTTP client and default platform UI, and keeps external data files, computed imports, and <code>.mdyext</code> extensions separate on disk.
+      </p>
+
+      <h2 id="c-and-wasm">4. Freestanding C ABI, WebAssembly &amp; Mobile</h2>
+      <p>
+        <code>melody export-c &lt;file.mdy&gt;</code> emits freestanding C functions prefixed with <code>mdy_</code> for scalar numeric/boolean libraries (<code>examples/interop/math.mdy</code>):
+      </p>
+      <pre><code class="language-melody"># examples/interop/math.mdy
+fn reading_seconds(words: int): int {
+    return (words * 60 + 199) / 200
+}
+
+fn scale(input_value: float, factor: float): float {
+    return input_value * factor
+}</code></pre>
+      <p>
+        Run <code>python -B tools/targets.py</code> to export C, generate a header, compile a native shared library (<code>.dll</code>/<code>.so</code>), build <code>build/interop/math.wasm</code> with Zig (<code>wasm32-freestanding</code>), and verify both C and Node.js callers. You can also play the WebAssembly physics game <strong>Pulse Court</strong>:
+      </p>
+      <pre><code class="language-powershell">.\examples\court\build.ps1
+# Opens/generates self-contained build/court.html with embedded court.wasm</code></pre>
+      <p>
+        For Android and Apple native targets, <code>.\tools\mobile.ps1 -Ndk 'path-to-your-ndk'</code> generates <code>build/mobile/libmath.so</code> (ARM64 Android) plus <code>math-ios.o</code>, <code>math-macos.o</code>, and <code>math.h</code>.
+      </p>
+
+      <h2 id="native-plugins">5. Writing a Native C Plugin (<code>.mdyext</code>)</h2>
+      <p>
+        Plugins include <code>src/core/melody_plugin.h</code> and export <code>MDY_EXPORT Value* melody_plugin_v1(const MelodyAPI* host)</code>. Always verify <code>host-&gt;version == 1</code> and <code>host-&gt;value_size == sizeof(Value)</code>, and store native allocations in <code>host-&gt;handle("name", ptr, drop_fn)</code> so the garbage collector cleans them up safely:
+      </p>
+      <pre><code class="language-c">#include "melody_plugin.h"
+
+static const MelodyAPI* api;
+
+static Value* add_ints(Value** args, int argc) {
+    if (args[0]-&gt;type != VAL_INT || args[1]-&gt;type != VAL_INT)
+        api-&gt;error(0, "Expected two integers");
+    return api-&gt;integer(args[0]-&gt;as.integer + args[1]-&gt;as.integer);
+}
+
+MDY_EXPORT Value* melody_plugin_v1(const MelodyAPI* host) {
+    if (host-&gt;version != 1 || host-&gt;value_size != sizeof(Value))
+        host-&gt;error(0, "Plugin ABI mismatch");
+    api = host;
+    Value* mod = api-&gt;dict();
+    api-&gt;set(mod, api-&gt;string("add"), api-&gt;function("add", add_ints, 2, 2));
+    return mod;
+}</code></pre>
+      <p>Load the compiled shared library in Melody using <code>let ext = native("./myplugin.mdyext")</code>. Note that <code>native()</code> is disabled inside CPU worker threads.</p>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

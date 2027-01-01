@@ -1,0 +1,19 @@
+let ui = import("ui")
+let metrics = import("examples/draft/metrics.mdy")
+ui.window("Draft  /  Melody")
+ui.spacing(12)
+ui.label("Write or paste your draft below.")
+let editor = ui.input("A little language can go a long way.")
+ui.accessible(editor, "Draft text")
+let live = ui.checkbox("Update while typing")
+let analyze = ui.button("Measure draft")
+let output = ui.label(metrics.describe(ui.read(editor)))
+while (true) {
+    let event = ui.next()
+    if (event == null) { break }
+    if (event == live) {
+        if (ui.checked(live)) { ui.tick(250) } else { ui.tick(0) }
+    }
+    if (event == analyze || event == 0) { ui.set(output, metrics.describe(ui.read(editor))) }
+}
+ui.close()

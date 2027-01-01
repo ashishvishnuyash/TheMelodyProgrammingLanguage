@@ -1,0 +1,7 @@
+fn sample(n) {
+    let record = {"first": n, "second": n + 1}
+    return record.second
+}
+let total = 0
+for (i = 0; i < 50000; i += 1) { total += sample(i) }
+print(total)

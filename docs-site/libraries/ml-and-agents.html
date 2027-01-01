@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ML, Autograd, Transformer, Agent &amp; Versions — Melody Libraries</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="libraries/ml-and-agents.html">
+  <header class="topbar" id="topbar"></header>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="content">
+      <div class="breadcrumb"><a href="../index.html">Docs</a> / Melody Libraries / ML, Agents &amp; Versions</div>
+      <h1>ML, Autograd, Transformer, Agent &amp; Versions</h1>
+      <p class="lead">API reference for <code>lib/ml/</code>, <code>lib/regression.mdy</code>, <code>lib/agent.mdy</code>, and <code>lib/versions.mdy</code>.</p>
+
+      <h2 id="lib-ml">1. <code>ml</code> (<code>lib/ml/main.mdy</code>) — Machine Learning Suite</h2>
+      <p>Import with <code>let ml = import("ml")</code>. Top-level API:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function / Submodule</th><th>Signature</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>ml.fit(name, x, y, options)</code></td><td><code>string, list, list, dict</code></td><td>Standardizes <code>x</code> with z-score scaling and trains <code>"linear"</code>, <code>"logistic"</code>, <code>"network"</code>, <code>"multiclass"</code>, or any custom registered model. Returns a <code>melody.ml/1</code> dict.</td></tr>
+            <tr><td><code>ml.cluster(x, options)</code></td><td><code>list, dict</code></td><td>Standardizes <code>x</code> and runs K-means clustering (farthest-first initialization + Lloyd's updates). Options: <code>k</code> (default 2), <code>epochs</code> (default 100).</td></tr>
+            <tr><td><code>ml.predict(model, x)</code></td><td><code>dict, list</code></td><td>Transforms rows with stored scaler and returns list of predictions.</td></tr>
+            <tr><td><code>ml.register(name, fit_fn, predict_fn)</code></td><td><code>string, fn, fn</code></td><td>Registers custom model (<code>fit_fn(samples, y, options)</code> &rarr; JSON state; <code>predict_fn(state, row)</code> &rarr; output).</td></tr>
+            <tr><td><code>ml.save(model, path)</code> / <code>ml.load(path)</code></td><td><code>dict, string</code> / <code>string</code></td><td>Serializes/deserializes <code>melody.ml/1</code> models to JSON files.</td></tr>
+            <tr><td><code>ml.split(x, y, test_count, seed)</code></td><td><code>list, list, int, int</code></td><td>Deterministic Fisher-Yates split returning <code>{"train_x", "train_y", "test_x", "test_y"}</code> without mutating inputs.</td></tr>
+            <tr><td><code>ml.scores(actual, predicted)</code></td><td><code>list, list</code></td><td>Returns <code>{"mae", "rmse", "accuracy"}</code>.</td></tr>
+            <tr><td><code>ml.accuracy(actual, predicted)</code></td><td><code>list, list</code></td><td>Fraction of exact matches.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="ml-submodules"><code>ml.matrix</code>, <code>ml.text</code>, <code>ml.autograd</code> &amp; <code>ml.transformer</code></h3>
+      <ul>
+        <li><strong><code>ml.matrix</code>:</strong> <code>vector(n, val)</code>, <code>matrix(rows, cols, val)</code>, <code>check(x)</code> (validates rectangular numeric matrix, returns column count), <code>dot(a, b)</code>, <code>transpose(a)</code>, <code>multiply(a, b)</code>.</li>
+        <li><strong><code>ml.text</code>:</strong> <code>vocabulary(lines)</code> (lowercases, replaces punctuation <code>.,!?:;\t\r\n</code>, returns token-to-index dict) and <code>counts(index, lines)</code> (returns bag-of-words count matrix).</li>
+        <li><strong><code>ml.autograd</code>:</strong>
+          <ul>
+            <li><code>ad.tape()</code> &rarr; returns tape dict with <code>scalar(v)</code>, <code>add(a, b)</code>, <code>sub(a, b)</code>, <code>mul(a, b)</code>, <code>divide(a, b)</code>, <code>exp(a)</code>, <code>log(a)</code> (asserts <code>a.value &gt; 0</code>), <code>relu(a)</code>, and <code>grad(loss, variables)</code> (reverse-mode gradient list). All nodes in an expression must belong to the same tape.</li>
+            <li><code>ad.minimize(objective, initial, rate, steps)</code> &rarr; builds a fresh tape per step, calls <code>objective(tape, param_scalars)</code>, steps weights with SGD, returns final float list.</li>
+          </ul>
+        </li>
+        <li><strong><code>ml.transformer</code>:</strong>
+          <ul>
+            <li><code>softmax(logits)</code> &rarr; numerically stable max-shifted softmax over a numeric list.</li>
+            <li><code>attention(q, k, v, causal)</code> &rarr; scaled dot-product single-head attention (<code>causal: bool</code> masks future positions when <code>true</code> and requires <code>len(q) == len(k)</code>).</li>
+            <li><code>block(x, w, causal)</code> &rarr; single-head transformer block using projection weight dict <code>{"q", "k", "v", "out", "up", "down"}</code>, causal attention, LayerNorm residuals (<code>eps = 1e-5</code>), and ReLU feed-forward layer.</li>
+          </ul>
+        </li>
+      </ul>
+
+      <h2 id="lib-regression">2. <code>regression</code> (<code>lib/regression.mdy</code>) — 1D Ordinary Least Squares</h2>
+      <p>Closed-form simple linear regression for single-variable lists <code>x</code> and <code>y</code> (&ge; 2 points, non-zero variance in <code>x</code>):</p>
+      <ul>
+        <li><code>regression.fit(x, y)</code> &rarr; <code>{"version": 1, "slope": float, "intercept": float}</code></li>
+        <li><code>regression.predict(model, x_list)</code> &rarr; list of predicted floats</li>
+        <li><code>regression.save(model, path)</code> / <code>regression.load(path)</code> &rarr; JSON file persistence</li>
+      </ul>
+
+      <h2 id="lib-agent">3. <code>agent</code> (<code>lib/agent.mdy</code>) — Tool-Calling Agent Loop</h2>
+      <p>Import with <code>let agent = import("agent")</code>. Runs up to 4 planning steps per goal.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Signature</th><th>Behavior</th></tr></thead>
+          <tbody>
+            <tr><td><code>agent.run(planner, tools, goal)</code></td><td><code>fn, dict, string</code></td><td>Calls <code>agent.run_approved(planner, tools, goal, null)</code>. Rejects any tool descriptor requiring side-effect approval.</td></tr>
+            <tr><td><code>agent.run_approved(planner, tools, goal, approve)</code></td><td><code>fn, dict, string, fn|null</code></td><td>Passes <code>(goal, tool_names, history)</code> to <code>planner</code>. Tool entries may be a direct 1-arg function or <code>{"run": fn, "side_effect": true}</code> (which requires <code>approve(name, input) == true</code>). Stops when planner returns <code>{"answer": str}</code> or throws after 4 steps.</td></tr>
+            <tr><td><code>agent.ollama(model, port)</code></td><td><code>string, int</code></td><td>Returns a synchronous planner backed by <code>http://127.0.0.1:&lt;port&gt;/api/generate</code> with <code>format: "json"</code> (30 s timeout).</td></tr>
+            <tr><td><code>agent.ollama_stream(model, port, on_chunk, timeout_ms)</code></td><td><code>string, int, fn, int</code></td><td>Streaming Ollama planner (requires libcurl build). Invokes <code>on_chunk(text)</code> per token; returning <code>false</code> cancels generation.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="lib-versions">4. <code>versions</code> (<code>lib/versions.mdy</code>) — Semver Solver</h2>
+      <p>Used by <code>tools/resolve.mdy</code> and <code>tools/packages.mdy</code> to solve transitive semantic-version constraints with backtracking (prefers newest versions first; cycle-safe up to depth 128):</p>
+      <ul>
+        <li><code>versions.accepts(rule: string, installed: string)</code> &rarr; checks 3-part <code>major.minor.patch</code> strings against exact (<code>"1.2.3"</code>), tilde (<code>"~1.2.3"</code>: same major &amp; minor, patch &ge; base), or caret (<code>"^1.2.3"</code>: compatible within major, or minor/patch when major is <code>0</code>) rules.</li>
+        <li><code>versions.solve(index: dict, requires: dict)</code> &rarr; returns <code>{pkg: resolved_version}</code> or asserts if unsatisfiable or cyclic.</li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </main>
+    <aside class="toc">
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list" id="toc-list"></ul>
+    </aside>
+  </div>
+  <script src="../assets/search-data.js"></script>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

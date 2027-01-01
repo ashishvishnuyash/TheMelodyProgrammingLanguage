@@ -18,6 +18,7 @@ void runtime_error(int line, const char* fmt, ...);
   #define SOCK_ERR WSAGetLastError()
 #else
   #include <sys/socket.h>
+  #include <sys/time.h>
   #include <netinet/in.h>
   #include <arpa/inet.h>
   #include <netdb.h>
@@ -117,8 +118,48 @@ static Value* builtin_net_send(Value** args, int argc) {
     return value_new_int(sent);
 }
 
+/* A single send() need not write the entire response. */
+static Value* builtin_net_send_all(Value** args, int argc) {
+    if (args[0]->type != VAL_INT || (args[1]->type != VAL_STRING && args[1]->type != VAL_BYTES))
+        runtime_error(0, "net.send_all() expects a socket and a string");
+    socket_t sock = (socket_t)args[0]->as.integer;
+    int binary = args[1]->type == VAL_BYTES;
+    const char* data = binary ? (const char*)args[1]->as.bytes.data : args[1]->as.string;
+    size_t len = binary ? args[1]->as.bytes.len : strlen(data), sent = 0;
+    while (sent < len) {
+        int size = len - sent > 65536 ? 65536 : (int)(len - sent);
+        int n = send(sock, data + sent, size,
+#ifdef MSG_NOSIGNAL
+                     MSG_NOSIGNAL
+#else
+                     0
+#endif
+        );
+        if (n <= 0) runtime_error(0, "net.send_all(): write failed");
+        sent += n;
+    }
+    return value_new_int((long long)sent);
+}
+
+static Value* builtin_net_timeout(Value** args, int argc) {
+    if (args[0]->type != VAL_INT || args[1]->type != VAL_INT ||
+        args[1]->as.integer < 1 || args[1]->as.integer > 3600000)
+        runtime_error(0, "net.timeout() expects a socket and 1-3600000 milliseconds");
+    socket_t sock = (socket_t)args[0]->as.integer;
+    int ms = (int)args[1]->as.integer;
+#ifdef _WIN32
+    DWORD timeout = (DWORD)ms;
+#else
+    struct timeval timeout = {ms / 1000, (ms % 1000) * 1000};
+#endif
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof timeout) ||
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof timeout))
+        runtime_error(0, "net.timeout(): cannot set socket timeout");
+    return value_new_null();
+}
+
 /* net.recv(sock, max_bytes) → string */
-static Value* builtin_net_recv(Value** args, int argc) {
+static Value* receive_data(Value** args, int binary) {
     if (args[0]->type != VAL_INT)
         runtime_error(0, "net.recv(): first argument must be a socket id");
     if (args[1]->type != VAL_INT)
@@ -139,7 +180,17 @@ static Value* builtin_net_recv(Value** args, int argc) {
     }
 
     buf[received] = '\0';
+    if (binary) {
+        Value* result = value_bytes(buf,received);
+        free(buf);
+        return result;
+    }
     return value_new_string_take(buf);
+}
+
+static Value* builtin_net_recv(Value** args,int argc) { return receive_data(args,0); }
+static Value* recv_bytes(Value** args,int argc) {
+    return receive_data(args,1);
 }
 
 /* net.close(sock) → null */
@@ -232,17 +283,20 @@ static Value* builtin_net_accept(Value** args, int argc) {
 /* ========== Module Creation ========== */
 
 Value* create_net_module(void) {
-    static Value* cached = NULL;
+    static _Thread_local Value* cached;
     if (cached) return cached;
 
     Value* mod = value_new_dict();
     module_add_fn(mod, "connect", builtin_net_connect, 2, 2);
     module_add_fn(mod, "send",    builtin_net_send,    2, 2);
+    module_add_fn(mod, "send_all", builtin_net_send_all, 2, 2);
+    module_add_fn(mod, "timeout",  builtin_net_timeout, 2, 2);
+    module_add_fn(mod, "recv_bytes",recv_bytes,2,2);
     module_add_fn(mod, "recv",    builtin_net_recv,    2, 2);
     module_add_fn(mod, "close",   builtin_net_close,   1, 1);
     module_add_fn(mod, "listen",  builtin_net_listen,  2, 2);
     module_add_fn(mod, "accept",  builtin_net_accept,  1, 1);
 
-    cached = mod;
+    heap_cache(&cached, mod);
     return mod;
 }

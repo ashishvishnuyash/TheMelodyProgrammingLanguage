@@ -1,0 +1,10 @@
+# Backpropagation and inference in plain Melody.
+let ml = import("../../lib/ml/main.mdy")
+let features = [[0,0], [0,1], [1,0], [1,1]]
+let labels = [0,1,1,0]
+let model = ml.fit("network", features, labels, {"hidden": 5, "epochs": 500, "rate": 0.1, "seed": 42})
+ml.save(model, "build/xor.json")
+let restored = ml.load("build/xor.json")
+let predicted = ml.predict(restored, features)
+print("XOR predictions", predicted)
+assert(predicted == labels)

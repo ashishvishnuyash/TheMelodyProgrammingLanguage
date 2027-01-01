@@ -1,0 +1,28 @@
+enum Level { Low, High }
+interface Point { x: int, y: int }
+fn same<T>(a:T, b:T):T { return a }
+fn total(p:Point):int { return p.x + p.y }
+fn test_generic() {
+    assert(same("a","b") == "a" && same(3,2) == 3)
+    try { same("a",1) } catch (err) { return true }
+    assert(false)
+}
+fn test_interface() {
+    assert(total({"x":1,"y":2})==3)
+    try { total({"x":1}) } catch (err) { return true }
+    assert(false)
+}
+fn test_match() {
+    let times = 0
+    fn choose() { times += 1 return Level.High }
+    let answer = 0
+    match (choose()) {
+        case Level.Low { answer = 1 }
+        case Level.High { answer = 2 }
+        else { answer = 3 }
+    }
+    assert(times == 1 && answer == 2)
+    let x: Level = Level.Low
+    try { x = "unknown" } catch (err) { return true }
+    assert(false)
+}

@@ -1,0 +1,47 @@
+# Components render text safely. Only the library generates HTML tags.
+fn escape(value) {
+    return str(value).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+}
+fn element(tag, children) {
+    let allowed = {"main":true,"section":true,"article":true,"p":true,"h1":true,"h2":true,"strong":true,"span":true}
+    assert(allowed.has(tag),"Unsupported tag")
+    return {"tag":tag,"children":children}
+}
+fn bars(labels, numbers) {
+    assert(len(labels)==len(numbers) && len(numbers)>0,"Missing bar data")
+    let limit = 0.0
+    for (v in numbers) {
+        assert((type(v)=="float" || type(v)=="int") && v>=0,"Expected nonnegative values")
+        if (v > limit) { limit = v }
+    }
+    return {"tag":"chart","labels":labels,"numbers":numbers,"limit":max(1.0,limit)}
+}
+fn render(node) {
+    if (type(node)!="dict") { return escape(node) }
+    if (node.tag=="chart") {
+        let chart = bars(node.labels,node.numbers)
+        let html = "<figure>"
+        for (i = 0; i < len(chart.labels); i += 1) {
+            let width = int(100.0 * chart.numbers[i] / chart.limit)
+            html += "<div><span>" + escape(chart.labels[i]) + "</span><i style=\"width:" + str(width) + "%\"></i><b>" + escape(chart.numbers[i]) + "</b></div>"
+        }
+        return html + "</figure>"
+    }
+    let checked = element(node.tag,node.children)
+    let out = "<" + checked.tag + ">"
+    for (item in checked.children) { out += render(item) }
+    return out + "</" + checked.tag + ">"
+}
+fn page(title, body) {
+    let css = "body{font:17px system-ui;background:#edf2ee;color:#14372f;margin:8vh auto;max-width:760px;padding:24px}main{background:white;border:1px solid #d5dfdb;padding:32px;border-radius:18px}h1{font-size:clamp(28px,5vw,44px);letter-spacing:-.04em}figure{margin:32px 0}figure div{display:grid;grid-template-columns:24% 60% 16%;align-items:center;gap:4px;margin:18px 0}i{display:block;height:24px;background:#1f8067;border-radius:5px}b{text-align:right}"
+    return "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>" + escape(title) + "</title><style>" + css + "</style>" + render(body)
+}
+fn middleware(handler, before, after) {
+    fn run(request) {
+        let reply = before(request)
+        if (reply == null) { reply = handler(request) }
+        return after(request,reply)
+    }
+    return run
+}
+return {"page":page,"element":element,"escape":escape,"render":render,"bars":bars,"middleware":middleware}

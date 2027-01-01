@@ -1,0 +1,57 @@
+# A table view shares records. Select and join create independent output rows.
+let table = import("./table.mdy")
+let stats = import("./data.mdy")
+let math = import("math")
+fn frame(records: list) {
+    fn select(columns: list) {
+        let output = []
+        for (row in records) {
+            let projected = {}
+            for (column in columns) { projected[column] = row[column] }
+            output.append(projected)
+        }
+        return frame(output)
+    }
+    fn where(predicate) { return frame(table.where(records,predicate)) }
+    fn summarize(group: string, measure: string) {
+        let groups = table.group_by(records,group)
+        let output = []
+        for (key in groups.keys()) {
+            let info = table.describe(groups[key],measure)
+            info["group"] = key
+            output.append(info)
+        }
+        return frame(output)
+    }
+    fn join(right, key: string) {
+        let groups = table.group_by(right.rows,key)
+        let output = []
+        for (left in records) {
+            for (other in groups.get(left[key],[])) {
+                let merged = {}
+                for (k in left.keys()) { merged[k] = left[k] }
+                for (k in other.keys()) {
+                    assert(k == key || !merged.has(k), "Ambiguous column " + k)
+                    merged[k] = other[k]
+                }
+                output.append(merged)
+            }
+        }
+        return frame(output)
+    }
+    fn column(name) { return table.column(records,name) }
+    fn describe(name) { return table.describe(records,name) }
+    return {"rows":records,"where":where,"select":select,"join":join,"summarize":summarize,"column":column,"describe":describe}
+}
+fn csv(path) { return frame(table.read_csv(path)) }
+fn correlation(x:list, y:list) {
+    assert(len(x) == len(y), "Mismatched columns")
+    let a = stats.summary(x)
+    let b = stats.summary(y)
+    let scale = math.sqrt(a.variance * b.variance)
+    assert(scale > 0, "Constant column")
+    let sum = 0.0
+    for (i = 0; i < len(x); i += 1) { sum += (x[i]-a.mean)*(y[i]-b.mean) }
+    return sum / (scale*len(x))
+}
+return {"from_rows":frame,"csv":csv,"correlation":correlation}
