@@ -89,6 +89,10 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 
+  var MENU_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>';
+
   var TOP_LINKS = [
     { label: "Overview", path: "index.html", section: "index.html" },
     { label: "Download", path: "index.html#download", section: "download" },
@@ -118,7 +122,8 @@
     header.innerHTML =
       '<div class="topbar-inner">' +
       '  <div class="topbar-left">' +
-      '    <button class="menu-btn" id="menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>' +
+      '    <button class="menu-btn" id="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="sidebar">' +
+      MENU_SVG + '<span>Menu</span></button>' +
       '    <a class="brand" href="' + root + 'index.html">' +
       LOGO_SVG +
       '      <span>Melody</span>' +
@@ -127,7 +132,7 @@
       '    <nav class="topnav" aria-label="Primary navigation">' + topNavHtml + "</nav>" +
       "  </div>" +
       '  <div class="topbar-right">' +
-      '    <button class="search-trigger" id="open-search" type="button">' +
+      '    <button class="search-trigger" id="open-search" type="button" aria-label="Search documentation">' +
       SEARCH_SVG +
       '      <span class="search-placeholder">Search docs...</span>' +
       '      <kbd>Ctrl K</kbd>' +
@@ -171,8 +176,23 @@
     sidebar.id = "sidebar";
     document.body.appendChild(sidebar);
   }
+  var navBackdrop = document.createElement("div");
+  navBackdrop.className = "nav-backdrop";
+  navBackdrop.setAttribute("aria-hidden", "true");
+  document.body.appendChild(navBackdrop);
+
   if (sidebar) {
-    var html = "";
+    var html =
+      '<div class="sidebar-mobile-head">' +
+      '  <div class="sidebar-mobile-row">' +
+      '    <a class="brand" href="' + root + 'index.html">' + LOGO_SVG + '<span>Melody</span><span class="version-pill" style="display:inline-flex">v0.1.0</span></a>' +
+      '    <button class="drawer-close-btn" id="drawer-close" type="button" aria-label="Close navigation">&times;</button>' +
+      "  </div>" +
+      '  <div class="drawer-quick-links">' +
+      '    <a class="btn primary" href="' + root + 'index.html#download">Download v0.1.0</a>' +
+      '    <a class="btn" href="https://github.com/ashishvishnuyash/TheMelodyProgrammingLanguage" target="_blank" rel="noopener noreferrer">GitHub</a>' +
+      "  </div>" +
+      "</div>";
     NAV_GROUPS.forEach(function (group) {
       html += '<div class="nav-group"><div class="nav-group-title">' + group.title + '</div><ul class="nav-list">';
       group.items.forEach(function (item) {
@@ -185,14 +205,26 @@
   }
 
   var menuBtn = document.getElementById("menu-toggle");
+  var drawerCloseBtn = document.getElementById("drawer-close");
+
+  function setDrawerOpen(open) {
+    if (!sidebar) return;
+    sidebar.classList.toggle("open", open);
+    navBackdrop.classList.toggle("open", open);
+    document.body.style.overflow = open ? "hidden" : "";
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
   if (menuBtn && sidebar) {
     menuBtn.addEventListener("click", function () {
-      sidebar.classList.toggle("open");
+      setDrawerOpen(!sidebar.classList.contains("open"));
     });
-    document.addEventListener("click", function (e) {
-      if (sidebar.classList.contains("open") && !sidebar.contains(e.target) && e.target !== menuBtn) {
-        sidebar.classList.remove("open");
-      }
+    if (drawerCloseBtn) {
+      drawerCloseBtn.addEventListener("click", function () { setDrawerOpen(false); });
+    }
+    navBackdrop.addEventListener("click", function () { setDrawerOpen(false); });
+    sidebar.querySelectorAll("a").forEach(function (a) {
+      a.addEventListener("click", function () { setDrawerOpen(false); });
     });
   }
 
@@ -236,6 +268,23 @@
     });
     tocList.innerHTML = tocHtml;
     var tocLinks = Array.prototype.slice.call(tocList.querySelectorAll("a"));
+
+    if (headings.length >= 3) {
+      var mToc = document.createElement("details");
+      mToc.className = "mobile-toc";
+      mToc.innerHTML =
+        "<summary>On this page (" + headings.length + " sections)</summary>" +
+        '<ul class="mobile-toc-list">' + tocHtml + "</ul>";
+      var anchorAfter = mainContent.querySelector(".lead") || mainContent.querySelector("h1");
+      if (anchorAfter && anchorAfter.parentNode === mainContent) {
+        anchorAfter.insertAdjacentElement("afterend", mToc);
+      } else {
+        mainContent.insertBefore(mToc, mainContent.firstChild);
+      }
+      mToc.querySelectorAll("a").forEach(function (a) {
+        a.addEventListener("click", function () { mToc.open = false; });
+      });
+    }
 
     if (tocLinks.length > 0 && "IntersectionObserver" in window) {
       var observer = new IntersectionObserver(
@@ -524,8 +573,9 @@
                !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) {
       e.preventDefault();
       openSearch();
-    } else if (e.key === "Escape" && modalBackdrop.classList.contains("open")) {
-      closeSearch();
+    } else if (e.key === "Escape") {
+      if (modalBackdrop.classList.contains("open")) closeSearch();
+      else if (sidebar && sidebar.classList.contains("open")) setDrawerOpen(false);
     }
   });
 })();
